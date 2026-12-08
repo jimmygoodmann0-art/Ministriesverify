@@ -87,6 +87,7 @@ a:hover,.btn.alt,.btn.alt:hover{color:var(--accent)}
 h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px}.grid{gap:16px}
 .mini .side{width:66px}.mini .side p,.mini .side span,.mini .side form{display:none}.mini .app main{margin-left:66px}
 @media(max-width:899px){.side{transform:translateX(-100%);width:248px}.open .side{transform:none}.app main,.mini .app main{margin-left:0;padding-top:56px}.mini .side{width:248px}.mini .side p,.mini .side span,.mini .side form{display:revert}}
+.side{scrollbar-width:thin;scrollbar-color:#ffffff33 transparent}
 .guest main{max-width:none;padding:0}.guest main>.msg{margin:12px}
 .split{display:grid;grid-template-columns:1.25fr 1fr;min-height:calc(100vh - 36px)}
 .hero{color:#fff;padding:clamp(24px,4vw,56px);display:flex;gap:28px;align-items:flex-end;justify-content:space-between}
@@ -97,10 +98,10 @@ h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px
 @media(max-width:899px){.split{grid-template-columns:1fr}.hero{min-height:200px}.hero img{display:none}}
 </style>
 </head>
-<body class="{% if user.is_authenticated %}app{% else %}guest{% endif %}">
+<body class="{% if locked %}locked{% elif user.is_authenticated %}app{% else %}guest{% endif %}">
 <script>try{if(localStorage.getItem("mini")==="1")document.documentElement.classList.add("mini")}catch(e){}</script>
 <div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" style="fill:var(--brass)" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> Official Government Document Verification &amp; Registry Portal<span class="themes" role="group" aria-label="Colour theme"><button type="button" data-mode="light" aria-pressed="false">Light</button><button type="button" data-mode="dark" aria-pressed="false">Dark</button><button type="button" data-mode="system" aria-pressed="false">System</button></span></div>
-{% if user.is_authenticated %}
+{% if user.is_authenticated and not locked %}
 <button class="burger" type="button" aria-label="Toggle menu" onclick="var r=document.documentElement.classList;if(innerWidth<900){r.toggle('open')}else{r.toggle('mini');try{localStorage.setItem('mini',r.contains('mini')?1:0)}catch(e){}}">&#9776;</button>
 <aside class="side">{% with u=request.resolver_match.url_name %}
 <p>Registry</p><a href="{% url 'portal:dashboard' %}" title="Dashboard" {% if u == "dashboard" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 12h8v9h-8zM3 15h8v6H3z"/></svg><span>Dashboard</span></a><a href="{% url 'portal:doc_list' %}" title="Documents" {% if u == "doc_list" or u == "doc_detail" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8"/></svg><span>Documents</span></a><a href="{% url 'portal:doc_new' %}" title="Issue document" {% if u == "doc_new" or u == "doc_new_type" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Issue document</span></a><a href="{% url 'portal:legacy_new' %}" title="Register old paper" {% if u == "legacy_new" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span>Register old paper</span></a>
