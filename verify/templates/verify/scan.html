@@ -7,7 +7,7 @@
   .res .banner{font-size:1.5rem}
   .big{font-size:1.15rem;font-weight:700}
   ul.hist{list-style:none;padding:0;margin:0;font-size:.88rem}
-  ul.hist li{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid #e2e4e8;align-items:center}
+  ul.hist li{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--row);align-items:center}
   .dot{width:10px;height:10px;border-radius:50%;flex:none}
 </style>
 <div class="card" id="scanbox"><div class="body">
@@ -35,7 +35,7 @@
   const UI = JSON.parse(document.getElementById('ui').textContent);
   const $ = id => document.getElementById(id);
   const video = $('v'), canvas = document.createElement('canvas');
-  const COLORS = {VALID: '#1b8a3a', EXPIRED: '#b7791f', REVOKED: '#b42318', INVALID: '#b42318', SUPERSEDED: '#6b5b95'};
+  const COLORS = {VALID: '#166534', EXPIRED: '#991B1B', REVOKED: '#991B1B', INVALID: '#991B1B', SUPERSEDED: '#5B21B6'};
   let stream = null, scanning = false, busy = false;
   const detector = ('BarcodeDetector' in window) ? new BarcodeDetector({formats: ['qr_code']}) : null;
 
@@ -52,12 +52,12 @@
     const h = history();
     $('histbox').hidden = !h.length;
     $('hist').innerHTML = h.map(x => '<li><span class="dot" style="background:' + (COLORS[x.state] || '#667') + '"></span><span style="flex:1"><strong>' +
-      esc(x.holder || '-') + '</strong> <span style="color:#667">' + esc(x.doc) + '</span></span><span style="color:#667">' +
+      esc(x.holder || '-') + '</strong> <span style="color:var(--mute)">' + esc(x.doc) + '</span></span><span style="color:var(--mute)">' +
       new Date(x.t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) + '</span></li>').join('');
   }
   function show(r) {
     const box = $('result');
-    let html = '<div class="banner" style="background:' + (COLORS[r.state] || '#b42318') + '">' + esc(r.label) + '</div><div class="body">';
+    let html = '<div class="banner" style="background:' + (COLORS[r.state] || '#991B1B') + '">' + esc(r.label) + '</div><div class="body">';
     if (r.holder) {
       if (r.photo) html += '<img class="photo" src="' + esc(r.photo) + '" alt="">';
       html += '<dl><dt>' + esc(UI.issued_by) + '</dt><dd>' + esc(r.ministry) + '</dd><dt>' + esc(UI.document) + '</dt><dd>' + esc(r.document) +

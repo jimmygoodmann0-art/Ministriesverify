@@ -175,7 +175,7 @@ def scan_check(request):
 def manifest(request):
     return JsonResponse({
         "name": "Document Verification Scanner", "short_name": "Verify", "start_url": "/scan/", "scope": "/",
-        "display": "standalone", "background_color": "#ffffff", "theme_color": "#0b5d3b",
+        "display": "standalone", "background_color": "#ffffff", "theme_color": "#1E3A8A",
         "icons": [{"src": static("verify/icon-192.png"), "sizes": "192x192", "type": "image/png"},
                   {"src": static("verify/icon-512.png"), "sizes": "512x512", "type": "image/png"}],
     }, content_type="application/manifest+json")

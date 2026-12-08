@@ -4,7 +4,7 @@
   <h1 style="font-size:1.3rem;margin-top:0">{{ t.home_title }}</h1>
   <p>{{ t.home_sub }}</p>
   <form method="get" action="{% url 'find' %}">
-    <label for="code" style="font-size:.85rem;color:#445">{{ t.home_enter }}</label>
+    <label for="code" style="font-size:.85rem;color:var(--mute)">{{ t.home_enter }}</label>
     <input type="text" id="code" name="code" placeholder="{{ t.home_placeholder }}" autocomplete="off" required>
     {% if bad_code %}<p class="err">{{ t.home_bad }}</p>{% endif %}
     <button>{{ t.home_find }}</button>

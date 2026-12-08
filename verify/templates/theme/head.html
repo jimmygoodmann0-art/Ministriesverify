@@ -1,0 +1,41 @@
+<script>
+(function(){
+  var mq=window.matchMedia('(prefers-color-scheme: dark)'), mode='system';
+  try{mode=localStorage.getItem('theme')||'system'}catch(e){}
+  function apply(){
+    document.documentElement.dataset.theme=mode==='system'?(mq.matches?'dark':'light'):mode;
+    document.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.mode===mode)});
+  }
+  apply();
+  if(mq.addEventListener)mq.addEventListener('change',apply);
+  document.addEventListener('DOMContentLoaded',apply);
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-mode]'); if(!b)return;
+    mode=b.dataset.mode; try{localStorage.setItem('theme',mode)}catch(x){} apply();
+  });
+  window.addEventListener('storage',function(e){if(e.key==='theme'){mode=e.newValue||'system';apply()}});
+})();
+</script>
+<style>
+:root{color-scheme:light;
+--util:#081936;--util-ink:#F8FAFC;--brass:#EAB308;
+--brand:#1E3A8A;--hover:#172554;--press:#0F1D42;--nav:#1E3A8A;--nav-ink:#fff;--nav-line:#1E3A8A;--gold:#FACC15;--on-brand:#fff;
+--canvas:#EEF2F7;--card:#fff;--raised:#F8FAFC;--line:#CBD5E1;--row:#E2E8F0;--field:#64748B;
+--ink:#0F172A;--mute:#475569;--help:#64748B;--accent:#1E3A8A;--ring:#1D4ED8;--shadow:rgba(15,23,42,.05);
+--ok-bg:#DCFCE7;--ok-ink:#166534;--ok-line:#86EFAC;--wait-bg:#FEF3C7;--wait-ink:#92400E;--wait-line:#FCD34D;
+--bad-bg:#FEE2E2;--bad-ink:#991B1B;--bad-line:#FCA5A5;--info:#1D4ED8}
+[data-theme="dark"]{color-scheme:dark;
+--util:#050F22;--util-ink:#E2E8F0;--brass:#FACC15;
+--nav:#0F234A;--nav-ink:#F1F5F9;--nav-line:#1E3A6E;
+--canvas:#0A101D;--card:#10192B;--raised:#17233B;--line:#243454;--row:#243454;--field:#334870;
+--ink:#F1F5F9;--mute:#94A3B8;--help:#94A3B8;--accent:#93C5FD;--ring:#FACC15;--shadow:rgba(0,0,0,.35);
+--ok-bg:rgba(34,197,94,.15);--ok-ink:#86EFAC;--ok-line:#22C55E;--wait-bg:rgba(245,158,11,.15);--wait-ink:#FCD34D;--wait-line:#F59E0B;
+--bad-bg:rgba(239,68,68,.15);--bad-ink:#FCA5A5;--bad-line:#EF4444;--info:#1D4ED8}
+.themes{margin-left:auto;display:flex;gap:2px}
+.themes button{all:unset;cursor:pointer;padding:2px 8px;border-radius:4px;font-size:12px;border:1px solid transparent}
+.themes button[aria-pressed="true"]{border-color:var(--brass);color:var(--brass);font-weight:700}
+.themes button:focus-visible,:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+nav :focus-visible,.top :focus-visible,.utility button:focus-visible{outline-color:#FACC15}
+input,select,textarea{background:var(--raised);color:var(--ink)}
+::placeholder{color:var(--help)}
+</style>
