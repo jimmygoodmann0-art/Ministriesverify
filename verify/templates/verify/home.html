@@ -1,8 +1,14 @@
 {% extends "verify/base.html" %}
+{% load static %}
 {% block content %}
+<style>
+.landing{margin:-24px -16px;min-height:80vh;display:flex;flex-wrap:wrap;gap:40px;align-items:center;justify-content:center;padding:48px 20px;background:linear-gradient(100deg,rgba(11,21,38,.95),rgba(22,43,77,.7)),url('{% static 'verify/city.jpg' %}') center/cover}
+.intro{color:#fff;max-width:480px}.intro h1{font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;margin:0 0 16px;border-top:4px solid var(--gold);padding-top:20px}
+.landing .card{width:100%;max-width:460px;margin:0}
+</style>
+<div class="landing">
+<div class="intro"><h1>{{ t.home_title }}</h1><p>{{ t.home_sub }}</p></div>
 <div class="card"><div class="body">
-  <h1 style="font-size:1.3rem;margin-top:0">{{ t.home_title }}</h1>
-  <p>{{ t.home_sub }}</p>
   <form method="get" action="{% url 'find' %}">
     <label for="code" style="font-size:.85rem;color:var(--mute)">{{ t.home_enter }}</label>
     <input type="text" id="code" name="code" placeholder="{{ t.home_placeholder }}" autocomplete="off" required>
@@ -12,4 +18,5 @@
   <a class="btn" href="{% url 'scanner' %}" style="margin-top:18px">{{ t.open_scanner }}</a>
   <a class="link" href="{% url 'check_file' %}">{{ t.home_file }}</a>
 </div></div>
+</div>
 {% endblock %}

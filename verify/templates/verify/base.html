@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>{{ t.site_title }}</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="{{ brand|default:'#1E3A8A' }}">
+<meta name="theme-color" content="{{ brand|default:'#162B4D' }}">
 {% if brand %}<style>:root{--brand:{{ brand }}}</style>{% endif %}
 <style>
   body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;color:var(--ink);line-height:1.5}
@@ -25,7 +25,7 @@
   button,.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:12px;margin-top:12px;border:0;border-radius:8px;background:var(--brand);color:var(--on-brand);font-size:1rem;text-decoration:none;cursor:pointer}
   .link{display:block;text-align:center;margin-top:14px;font-size:.88rem;color:var(--brand)}
   .err{color:#b42318}
-  body{font-family:"Public Sans","Inter",system-ui,-apple-system,sans-serif;background:var(--canvas);color:var(--ink);font-variant-numeric:tabular-nums}
+  body{font-family:"Inter","Public Sans",system-ui,sans-serif;background:var(--canvas);color:var(--ink);font-variant-numeric:tabular-nums}
   .utility{background:var(--util);color:var(--util-ink);font-size:12px;padding:6px 16px;display:flex;gap:8px;align-items:center}
   .card{border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px var(--shadow)}
   input[type=text],input[type=file],textarea,button,.btn,.photo{border-radius:4px}
@@ -49,7 +49,7 @@
   .link,dt,.note{color:var(--mute)}.link:hover{color:var(--accent)}.err{color:var(--bad-ink)}
   #code{font-variant-numeric:tabular-nums;letter-spacing:.04em}
 </style>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Public+Sans:wght@400;600;700&display=swap">
 {% include "theme/head.html" %}
 </head>
 <body>

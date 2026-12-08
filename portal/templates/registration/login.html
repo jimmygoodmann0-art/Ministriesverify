@@ -1,15 +1,23 @@
 {% extends "portal/base.html" %}
+{% load static %}
 {% block title %}Sign in{% endblock %}
 {% block content %}
-<div class="card" style="max-width:380px;margin:40px auto">
-  <h1>Sign in</h1>
-  <form method="post">{% csrf_token %}
-    {{ form.non_field_errors }}
-    <label for="id_username">Username</label>{{ form.username }}
-    <label for="id_password">Password</label>{{ form.password }}
-    <input type="hidden" name="next" value="{{ next }}">
-    <p><button class="btn" style="width:100%">Sign in</button></p>
-  </form>
-  <p class="mute">Authorised ministry staff only. Activity is logged.</p>
+<div class="split">
+  <section class="hero" style="background:linear-gradient(180deg,rgba(11,21,38,.35),rgba(11,21,38,.94)),url('{% static 'verify/city.jpg' %}') center/cover">
+    <div><i></i><h2>Document Verification<br>&amp; Registry Portal</h2><p>Secure issuance, registration and verification of official documents.</p></div>
+    <img src="{% static 'verify/map.jpg' %}" alt="Map of Puntland and its regions">
+  </section>
+  <section class="auth"><div>
+    <h1>Staff sign in</h1>
+    <p class="mute">Use your ministry account.</p>
+    <form method="post">{% csrf_token %}
+      {{ form.non_field_errors }}
+      <label for="id_username">Username</label>{{ form.username }}
+      <label for="id_password">Password</label>{{ form.password }}
+      <input type="hidden" name="next" value="{{ next }}">
+      <p><button class="btn">Sign in</button></p>
+    </form>
+    <div class="msg warning">Authorised ministry staff only. Activity is logged.</div>
+  </div></section>
 </div>
 {% endblock %}

@@ -1,0 +1,8 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ title }} | MinistriesVerify administration{% endblock %}
+{% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}">MinistriesVerify administration</a></div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+html:root{--primary:#162B4D;--secondary:#162B4D;--accent:#EAB308;--header-bg:#0B1526;--header-color:#F1F5F9;--header-branding-color:#fff;--header-link-color:#fff;--breadcrumbs-bg:#162B4D;--breadcrumbs-fg:#E2E8F0;--button-bg:#162B4D;--button-hover-bg:#0F1E36;--default-button-bg:#162B4D}
+#header{border-bottom:3px solid #EAB308}.module{border-radius:8px;overflow:hidden}
+</style>{% endblock %}
+{% block nav-global %}<a href="{% url 'portal:dashboard' %}">Back to portal</a>{% endblock %}
