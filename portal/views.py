@@ -1,3 +1,8 @@
+import io
+import uuid
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from PIL import Image
 import csv
 import datetime as dt_mod
 import hmac
@@ -688,6 +693,18 @@ def _admin_types(user):
     return DocumentType.objects.filter(ministry_id__in=ministry_ids(user, "admin")).select_related("ministry")
 
 
+def _save_background(upload):
+    """Re-encode as JPEG (drops metadata) and keep it private, outside the public media paths."""
+    upload.seek(0)
+    img = Image.open(upload).convert("RGBA")
+    flat = Image.new("RGB", img.size, "white")
+    flat.paste(img, mask=img.split()[-1])
+    flat.thumbnail((2480, 3508))
+    out = io.BytesIO()
+    flat.save(out, "JPEG", quality=90)
+    return default_storage.save(f"backgrounds/{uuid.uuid4().hex}.jpg", ContentFile(out.getvalue()))
+
+
 @staff_required
 def design_list(request):
     types = _admin_types(request.user).order_by("ministry__name", "name")
@@ -699,9 +716,15 @@ def design_list(request):
 @staff_required
 def design_edit(request, type_id):
     dt = get_object_or_404(_admin_types(request.user), pk=type_id)
-    form = DesignForm(dt, request.POST or None)
+    form = DesignForm(dt, request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
-        dt.layout_config = form.config()
+        config = form.config()
+        upload = form.cleaned_data.get("background")
+        if upload:
+            config["background"] = _save_background(upload)
+        elif not form.cleaned_data.get("remove_background") and (dt.layout_config or {}).get("background"):
+            config["background"] = dt.layout_config["background"]
+        dt.layout_config = config
         dt.save(update_fields=["layout_config"])
         _audit(request, "design_updated", None, f"{dt.ministry.name}: {dt.name}")
         messages.success(request, "Design saved. It applies to documents issued from now on; "

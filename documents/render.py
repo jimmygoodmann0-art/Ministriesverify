@@ -6,6 +6,8 @@ Look and feel is controlled per document type by DocumentType.layout_config (see
 """
 import hashlib
 import io
+
+from django.core.files.storage import default_storage
 import math
 from urllib.parse import urlparse
 
@@ -53,6 +55,18 @@ def cfg(doc_type):
 
 
 # ---------- helpers ----------
+def _background(c, k, W, H):
+    """Draw the imported artwork over the whole page. False if there is none."""
+    name = k.get("background")
+    if not name:
+        return False
+    try:
+        with default_storage.open(name, "rb") as f:
+            c.drawImage(ImageReader(io.BytesIO(f.read())), 0, 0, W, H)
+        return True
+    except FileNotFoundError:
+        return False
+
 def _color(ministry, k):
     for value in (k.get("accent_color"), ministry.primary_color, "#0b5d3b"):
         try:
@@ -165,9 +179,13 @@ def _card_front(c, doc, k):
     title = (k["title_text"] or doc.ministry.name).upper()
     subtitle = k["subtitle_text"] or doc.doc_type.name
 
-    _pattern(c, 0, 0, W, H - 13 * mm, brand)
+    art = _background(c, k, W, H)
+    if not art:
+        _pattern(c, 0, 0, W, H - 13 * mm, brand)
 
-    if k["card_style"] == "line":
+    if art:
+        pass  # the artwork supplies the header
+    elif k["card_style"] == "line":
         c.setFillColor(brand)
         c.rect(0, H - 1.6 * mm, W, 1.6 * mm, stroke=0, fill=1)
         tx = 3 * mm
@@ -284,22 +302,24 @@ def _letter(c, doc, k):
     margin = 20 * mm
     size = max(9, min(14, int(k["font_size"] or 11)))
 
-    _pattern(c, 0, 14 * mm, W, H - 22 * mm, brand)
-    c.setFillColor(brand)
-    c.rect(0, H - 8 * mm, W, 8 * mm, stroke=0, fill=1)
-    tx = margin
-    if logo:
-        _fit_image(c, logo, margin, H - 38 * mm, 22 * mm, 22 * mm)
-        tx = margin + 26 * mm
-    c.setFillColor(black)
-    c.setFont("Helvetica-Bold", 15)
-    c.drawString(tx, H - 25 * mm, (k["title_text"] or doc.ministry.name)[:60])
-    c.setFont("Helvetica", 9)
-    c.setFillColor(HexColor("#555555"))
-    c.drawString(tx, H - 31 * mm, k["letter_subtitle"][:80])
-    c.setStrokeColor(brand)
-    c.setLineWidth(1)
-    c.line(margin, H - 42 * mm, W - margin, H - 42 * mm)
+    art = _background(c, k, W, H)
+    if not art:
+        _pattern(c, 0, 14 * mm, W, H - 22 * mm, brand)
+        c.setFillColor(brand)
+        c.rect(0, H - 8 * mm, W, 8 * mm, stroke=0, fill=1)
+        tx = margin
+        if logo:
+            _fit_image(c, logo, margin, H - 38 * mm, 22 * mm, 22 * mm)
+            tx = margin + 26 * mm
+        c.setFillColor(black)
+        c.setFont("Helvetica-Bold", 15)
+        c.drawString(tx, H - 25 * mm, (k["title_text"] or doc.ministry.name)[:60])
+        c.setFont("Helvetica", 9)
+        c.setFillColor(HexColor("#555555"))
+        c.drawString(tx, H - 31 * mm, k["letter_subtitle"][:80])
+        c.setStrokeColor(brand)
+        c.setLineWidth(1)
+        c.line(margin, H - 42 * mm, W - margin, H - 42 * mm)
 
     c.setFillColor(black)
     c.setFont("Helvetica", 9)
@@ -344,14 +364,15 @@ def _letter(c, doc, k):
     c.setFillColor(HexColor("#555555"))
     c.drawCentredString(qx + qr / 2, 29.5 * mm, "Scan to verify, or type this code")
 
-    c.setFillColor(brand)
-    c.rect(0, 0, W, 14 * mm, stroke=0, fill=1)
-    c.setFillColor(white)
-    c.setFont("Helvetica", 7.5)
-    footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
-                                  "with matching details.")
-    c.drawCentredString(W / 2, 7.5 * mm, footer[:140])
-    _microprint(c, margin, 3 * mm, W - 2 * margin, f"{doc.ministry.slug.upper()} {_ref(doc)}", white)
+    if not art:
+        c.setFillColor(brand)
+        c.rect(0, 0, W, 14 * mm, stroke=0, fill=1)
+        c.setFillColor(white)
+        c.setFont("Helvetica", 7.5)
+        footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
+                                      "with matching details.")
+        c.drawCentredString(W / 2, 7.5 * mm, footer[:140])
+        _microprint(c, margin, 3 * mm, W - 2 * margin, f"{doc.ministry.slug.upper()} {_ref(doc)}", white)
 
 
 # ---------- QR sticker for registered paper documents ----------

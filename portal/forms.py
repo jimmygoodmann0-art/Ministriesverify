@@ -98,6 +98,13 @@ class DesignForm(forms.Form):
     qr_side = forms.ChoiceField(required=False, label="QR position",
                                 choices=[("right", "Bottom right"), ("left", "Bottom left")])
 
+    background = forms.ImageField(
+        required=False, label="Import background image (PNG or JPG, up to 5 MB)",
+        widget=forms.FileInput(attrs={"accept": "image/png,image/jpeg"}),
+        help_text="Card front: 1011 x 638 px. A4 letter: 2480 x 3508 px. "
+                  "It replaces the built-in header and decoration.")
+    remove_background = forms.BooleanField(required=False, label="Remove the imported background")
+
     CARD_ONLY = ("card_style", "front_fields", "show_dates", "back_text")
     LETTER_ONLY = ("letter_subtitle", "show_photo", "signature_label", "font_size", "qr_side")
 
@@ -117,8 +124,15 @@ class DesignForm(forms.Form):
             raise forms.ValidationError("Use a hex colour like #0b5d3b.")
         return value
 
+    def clean_background(self):
+        f = self.cleaned_data.get("background")
+        if f and f.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("The image must be 5 MB or smaller.")
+        return f
+
     def config(self):
-        return {k: v for k, v in self.cleaned_data.items() if v not in ("", None)}
+        skip = ("background", "remove_background")
+        return {k: v for k, v in self.cleaned_data.items() if k not in skip and v not in ("", None)}
 
 
 class LegacyForm(DocumentForm):
