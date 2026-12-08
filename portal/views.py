@@ -1,0 +1,874 @@
+import csv
+import datetime as dt_mod
+import hmac
+import os
+import time
+import io
+import uuid
+import zipfile
+from collections import Counter
+from datetime import timedelta
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.conf import settings
+from django.db import connection
+from django.db.models import Count, Sum
+from django.views.decorators.csrf import csrf_exempt
+from django.db.models.functions import TruncDate
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.decorators import method_decorator
+from django.views.decorators.http import require_POST
+from django_ratelimit.decorators import ratelimit
+
+from documents.imaging import placeholder_photo_bytes
+from documents.models import Document, DocumentType, StoredFile
+from documents.render import build_label_sheet_pdf, build_pdf, build_sheet_pdf
+from documents.signing import check_code, short_code_for
+from ministries.models import Ministry
+from verify.models import Report, ScanLog
+from documents.signing import verify_url
+from .access import has_role, ministry_ids, staff_required, visible_documents
+from . import totp
+from .forms import DesignForm, DocumentForm, LegacyForm, RevokeForm
+from .middleware import required_for
+from .backup import make_backup
+from .models import AuditLog, TotpDevice
+
+
+def _audit(request, action, doc=None, detail=""):
+    AuditLog.objects.create(user=request.user, action=action, document=doc, detail=detail[:300],
+                            ip=request.META.get("REMOTE_ADDR"))
+
+
+@method_decorator(ratelimit(key="ip", rate="10/m", method="POST", block=True), name="dispatch")
+class PortalLogin(LoginView):
+    template_name = "registration/login.html"
+    redirect_authenticated_user = True
+
+
+@staff_required
+def dashboard(request):
+    user = request.user
+    docs = visible_documents(user)
+    now = timezone.now()
+    stats = {
+        "draft": docs.filter(status=Document.Status.DRAFT).count(),
+        "active": docs.filter(status=Document.Status.ACTIVE).exclude(expires_at__lt=now).count(),
+        "expiring": docs.filter(status=Document.Status.ACTIVE, expires_at__gte=now,
+                                expires_at__lte=now + timedelta(days=30)).count(),
+        "revoked": docs.filter(status=Document.Status.REVOKED).count(),
+    }
+    awaiting = (docs.filter(status=Document.Status.DRAFT, ministry_id__in=ministry_ids(user, "approver"))
+                .exclude(created_by=user).order_by("created_at")[:10])
+    recent_scans = ScanLog.objects.filter(document__in=docs).select_related("document").order_by("-scanned_at")[:8]
+    return render(request, "portal/dashboard.html", {
+        "stats": stats, "awaiting": awaiting, "recent": docs.order_by("-created_at")[:8],
+        "recent_scans": recent_scans, "can_issue": bool(ministry_ids(user, "issuer")),
+        "open_reports": Report.objects.filter(document__in=docs, status=Report.Status.OPEN).count(),
+    })
+
+
+@staff_required
+def doc_list(request):
+    docs = visible_documents(request.user).order_by("-created_at")
+    q = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "")
+    now = timezone.now()
+    if q:
+        docs = docs.filter(holder_name__icontains=q)
+    if status == "expired":
+        docs = docs.filter(status=Document.Status.ACTIVE, expires_at__lt=now)
+    elif status == "active":
+        docs = docs.filter(status=Document.Status.ACTIVE).exclude(expires_at__lt=now)
+    elif status in ("draft", "revoked", "superseded"):
+        docs = docs.filter(status=status)
+    page = Paginator(docs, 25).get_page(request.GET.get("page"))
+    params = request.GET.copy()
+    params.pop("page", None)
+    return render(request, "portal/doc_list.html", {
+        "page": page, "q": q, "status": status, "qs": params.urlencode(),
+    })
+
+
+@staff_required
+def doc_new(request, type_id=None):
+    types = (DocumentType.objects.filter(ministry_id__in=ministry_ids(request.user, "issuer"))
+             .select_related("ministry").order_by("ministry__name", "name"))
+    if type_id is None:
+        return render(request, "portal/type_choose.html", {"types": types})
+    dt = get_object_or_404(types, pk=type_id)
+    form = DocumentForm(dt, request.POST or None, request.FILES or None,
+                        allow_issue_now=request.user.is_superuser)
+    if request.method == "POST" and form.is_valid():
+        doc = Document(ministry=dt.ministry, doc_type=dt, created_by=request.user,
+                       holder_name=form.cleaned_data["holder_name"], data=form.build_data())
+        if form.cleaned_data.get("photo"):
+            doc.photo = form.cleaned_data["photo"]
+        doc.save()
+        _audit(request, "created", doc)
+        if request.user.is_superuser and form.cleaned_data.get("issue_now"):
+            doc.approve(request.user, allow_self=True)
+            _audit(request, "approved", doc, "super admin, issued immediately")
+            messages.success(request, "Issued. The PDF with its QR is ready to download.")
+        else:
+            messages.success(request, "Draft saved. A different approver must now approve it.")
+        return redirect("portal:doc_detail", pk=doc.pk)
+    return render(request, "portal/doc_form.html", {"form": form, "doc_type": dt, "editing": False})
+
+
+@staff_required
+def doc_edit(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if doc.status != Document.Status.DRAFT:
+        raise PermissionDenied("Only drafts can be edited. Revoke and re-issue instead.")
+    if not has_role(request.user, doc.ministry_id, "issuer"):
+        raise PermissionDenied
+    form = DocumentForm(doc.doc_type, request.POST or None, request.FILES or None, instance=doc)
+    if request.method == "POST" and form.is_valid():
+        doc.holder_name = form.cleaned_data["holder_name"]
+        doc.data = form.build_data()
+        if form.cleaned_data.get("photo"):
+            doc.photo = form.cleaned_data["photo"]
+        doc.save()
+        _audit(request, "edited", doc)
+        messages.success(request, "Draft updated.")
+        return redirect("portal:doc_detail", pk=doc.pk)
+    return render(request, "portal/doc_form.html", {"form": form, "doc_type": doc.doc_type,
+                                                    "editing": True, "doc": doc})
+
+
+@staff_required
+def doc_detail(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    user = request.user
+    is_draft = doc.status == Document.Status.DRAFT
+    return render(request, "portal/doc_detail.html", {
+        "doc": doc,
+        "data_items": [(k.replace("_", " ").title(), v) for k, v in (doc.data or {}).items()],
+        "can_edit": is_draft and has_role(user, doc.ministry_id, "issuer"),
+        "can_approve": is_draft and has_role(user, doc.ministry_id, "approver")
+                       and (doc.created_by_id != user.id or user.is_superuser),
+        "needs_other_approver": is_draft and doc.created_by_id == user.id and not user.is_superuser,
+        "can_revoke": doc.status == Document.Status.ACTIVE and has_role(user, doc.ministry_id, "admin"),
+        "can_delete": is_draft and (doc.created_by_id == user.id or has_role(user, doc.ministry_id, "admin")),
+        "link": verify_url(doc) if doc.status == Document.Status.ACTIVE else "",
+        "can_reissue": (doc.status == Document.Status.ACTIVE and has_role(user, doc.ministry_id, "issuer")
+                        and not doc.replacements.filter(status=Document.Status.DRAFT).exists()),
+        "replacements": doc.replacements.all(),
+        "security_code": check_code(doc) if doc.status != Document.Status.DRAFT else "",
+        "scan_count": doc.scans.count(),
+        "audit": doc.audit.select_related("user")[:15],
+        "revoke_form": RevokeForm(),
+    })
+
+
+@staff_required
+@require_POST
+def doc_approve(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not has_role(request.user, doc.ministry_id, "approver"):
+        raise PermissionDenied
+    try:
+        doc.approve(request.user, allow_self=request.user.is_superuser)
+    except ValidationError as e:
+        messages.error(request, e.messages[0])
+    else:
+        _audit(request, "approved", doc)
+        messages.success(request, "Approved and issued. The PDF with its QR is ready to download.")
+    return redirect("portal:doc_detail", pk=doc.pk)
+
+
+@staff_required
+@require_POST
+def doc_revoke(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not has_role(request.user, doc.ministry_id, "admin"):
+        raise PermissionDenied
+    form = RevokeForm(request.POST)
+    if form.is_valid():
+        with transaction.atomic():
+            doc.revoke(request.user, form.cleaned_data["reason"])
+            _audit(request, "revoked", doc, form.cleaned_data["reason"])
+        messages.success(request, "Document revoked. Scans now show REVOKED immediately.")
+    else:
+        messages.error(request, "A reason is required to revoke a document.")
+    return redirect("portal:doc_detail", pk=doc.pk)
+
+
+@staff_required
+@require_POST
+def doc_delete(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if doc.status != Document.Status.DRAFT:
+        raise PermissionDenied("Issued documents cannot be deleted; revoke them instead.")
+    if not (doc.created_by_id == request.user.id or has_role(request.user, doc.ministry_id, "admin")):
+        raise PermissionDenied
+    _audit(request, "deleted", None, f"Draft for {doc.holder_name} ({doc.doc_type.name})")
+    doc.delete()
+    messages.success(request, "Draft deleted.")
+    return redirect("portal:doc_list")
+
+
+@staff_required
+def doc_download(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not doc.issued_file:
+        raise Http404("No PDF yet. Approve the document first.")
+    _audit(request, "downloaded", doc)
+    return FileResponse(doc.issued_file.open("rb"), as_attachment=True,
+                        filename=doc.issued_file.name.split("/")[-1])
+
+
+# ---------- bulk tools ----------
+MAX_IMPORT_ROWS = 500
+
+
+def _issuer_types(user):
+    return DocumentType.objects.filter(ministry_id__in=ministry_ids(user, "issuer")).select_related("ministry")
+
+
+@staff_required
+def import_template(request, type_id):
+    dt = get_object_or_404(_issuer_types(request.user), pk=type_id)
+    resp = HttpResponse(content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="import-{dt.pk}.csv"'
+    extra = ["issue_date", "expiry_date"] if request.GET.get("legacy") else []
+    csv.writer(resp).writerow(["holder_name", *(dt.fields_schema or {}).keys(), "external_ref", *extra])
+    return resp
+
+
+@staff_required
+def doc_import(request, type_id):
+    dt = get_object_or_404(_issuer_types(request.user), pk=type_id)
+    keys = list((dt.fields_schema or {}).keys())
+    legacy = request.POST.get("legacy") == "1"
+    ctx = {"doc_type": dt, "columns": ["holder_name", *keys, "external_ref"]}
+    if request.method != "POST" or "file" not in request.FILES:
+        return render(request, "portal/import.html", ctx)
+
+    upload = request.FILES["file"]
+    if upload.size > 2 * 1024 * 1024:
+        ctx["error"] = "File too large (max 2 MB)."
+        return render(request, "portal/import.html", ctx)
+    try:
+        text = upload.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        ctx["error"] = "Could not read the file. Save it as CSV (UTF-8) and try again."
+        return render(request, "portal/import.html", ctx)
+    reader = csv.DictReader(io.StringIO(text))
+    fields = [(f or "").strip() for f in (reader.fieldnames or [])]
+    if "holder_name" not in fields:
+        ctx["error"] = "The first row must be a header containing holder_name. Download the template."
+        return render(request, "portal/import.html", ctx)
+    rows = list(reader)
+    if not rows:
+        ctx["error"] = "The file has no data rows."
+        return render(request, "portal/import.html", ctx)
+    if len(rows) > MAX_IMPORT_ROWS:
+        ctx["error"] = f"Too many rows (max {MAX_IMPORT_ROWS} per file). Split the file."
+        return render(request, "portal/import.html", ctx)
+
+    existing = set(Document.objects.filter(ministry=dt.ministry).exclude(external_ref="")
+                   .values_list("external_ref", flat=True))
+    seen, errors, good = set(), [], []
+    for line, raw in enumerate(rows, start=2):  # line 1 is the header
+        row = {k.strip(): (v or "").strip() for k, v in raw.items() if k and isinstance(v, (str, type(None)))}
+        data = {"holder_name": row.get("holder_name", "")}
+        for key in keys:
+            data[f"x_{key}"] = row.get(key, "")
+        form = DocumentForm(dt, data)
+        problems = []
+        if not form.is_valid():
+            problems = [f"{name.removeprefix('x_')}: {errs[0]}" for name, errs in form.errors.items()]
+        ref = row.get("external_ref", "")[:100]
+        issued = expires = None
+        if legacy:
+            issued = parse_date(row.get("issue_date", ""))
+            if issued is None:
+                problems.append("issue_date: use YYYY-MM-DD")
+            if row.get("expiry_date"):
+                expires = parse_date(row.get("expiry_date", ""))
+                if expires is None or (issued and expires < issued):
+                    problems.append("expiry_date: invalid")
+        if ref:
+            if ref in existing or ref in seen:
+                problems.append("external_ref already used")
+            seen.add(ref)
+        if problems:
+            errors.append((line, "; ".join(problems)))
+        else:
+            good.append((form, ref, issued, expires))
+
+    if errors:
+        ctx.update(errors=errors[:100], error_count=len(errors), row_count=len(rows))
+        return render(request, "portal/import.html", ctx)
+    if request.POST.get("action") != "import":
+        ctx["checked"] = len(good)
+        return render(request, "portal/import.html", ctx)
+
+    with transaction.atomic():
+        for form, ref, issued, expires in good:
+            doc = Document.objects.create(
+                ministry=dt.ministry, doc_type=dt, created_by=request.user,
+                holder_name=form.cleaned_data["holder_name"], data=form.build_data(), external_ref=ref,
+                is_legacy=legacy, issued_at=_midnight(issued) if legacy else None,
+                expires_at=_midnight(expires) if (legacy and expires) else None)
+            _audit(request, "created", doc, "bulk CSV import" + (" (registered paper)" if legacy else ""))
+    messages.success(request, f"{len(good)} drafts created. An approver can now approve them in one go.")
+    return redirect(f"{reverse('portal:doc_list')}?status=draft")
+
+
+@staff_required
+@require_POST
+def doc_bulk(request):
+    ids = [i for i in request.POST.getlist("ids") if i.isdigit()]
+    docs = list(visible_documents(request.user).filter(pk__in=ids))
+    action = request.POST.get("action")
+    if not docs:
+        messages.warning(request, "Select at least one document first.")
+        return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+
+    if action == "approve":
+        ok = skipped = 0
+        for d in docs:
+            if d.status != Document.Status.DRAFT or not has_role(request.user, d.ministry_id, "approver"):
+                skipped += 1
+                continue
+            try:
+                d.approve(request.user, allow_self=request.user.is_superuser)
+            except ValidationError:
+                skipped += 1  # includes drafts you created yourself
+                continue
+            _audit(request, "approved", d, "bulk approve")
+            ok += 1
+        if ok:
+            messages.success(request, f"{ok} approved and issued.")
+        if skipped:
+            messages.warning(request, f"{skipped} skipped (not a draft, no approver role, or created by you).")
+        return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+
+    if action == "download":
+        files = [d for d in docs if d.issued_file]
+        if not files:
+            messages.warning(request, "None of the selected documents have a PDF yet.")
+            return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for d in files:
+                with d.issued_file.open("rb") as f:
+                    z.writestr(d.issued_file.name.split("/")[-1], f.read())
+                _audit(request, "downloaded", d, "bulk zip")
+        resp = HttpResponse(buf.getvalue(), content_type="application/zip")
+        resp["Content-Disposition"] = 'attachment; filename="documents.zip"'
+        return resp
+
+    if action == "sheet":
+        cards = [d for d in docs if d.doc_type.layout == "card" and d.effective_status == "VALID"]
+        if not cards:
+            messages.warning(request, "Select valid ID cards. Letters and inactive documents cannot go on a card sheet.")
+            return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+        pdf = build_sheet_pdf(cards)
+        for d in cards:
+            _audit(request, "printed", d, "card sheet")
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = 'attachment; filename="card-sheet.pdf"'
+        return resp
+
+    if action == "labels":
+        stickers = [d for d in docs if d.effective_status == "VALID"]
+        if not stickers:
+            messages.warning(request, "Select valid (approved) documents to print QR stickers.")
+            return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+        pdf = build_label_sheet_pdf(stickers)
+        for d in stickers:
+            _audit(request, "printed", d, "sticker sheet")
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = 'attachment; filename="qr-stickers.pdf"'
+        return resp
+
+    messages.error(request, "Unknown action.")
+    return redirect("portal:doc_list")
+
+
+# ---------- analytics and public reports ----------
+@staff_required
+def analytics(request):
+    user = request.user
+    docs = visible_documents(user)
+    now = timezone.now()
+    since = now - timedelta(days=30)
+    scans = ScanLog.objects.filter(document__in=docs, scanned_at__gte=since)
+
+    counts = {r["day"]: r["n"] for r in
+              scans.annotate(day=TruncDate("scanned_at")).values("day").annotate(n=Count("id"))}
+    today = timezone.localdate()
+    days = [today - timedelta(days=i) for i in range(29, -1, -1)]
+    per_day = [(d, counts.get(d, 0)) for d in days]
+    peak = max([n for _, n in per_day] + [1])
+
+    suspicious = (ScanLog.objects.filter(document__in=docs, scanned_at__gte=now - timedelta(days=1))
+                  .values("document_id", "document__holder_name", "document__doc_type__name")
+                  .annotate(ips=Count("ip", distinct=True), n=Count("id"))
+                  .filter(ips__gte=10).order_by("-ips")[:10])
+    return render(request, "portal/analytics.html", {
+        "total": scans.count(),
+        "per_day": [(d, n, round(n * 100 / peak)) for d, n in per_day],
+        "by_result": scans.values("result").annotate(n=Count("id")).order_by("-n"),
+        "by_ministry": scans.values("document__ministry__name").annotate(n=Count("id")).order_by("-n"),
+        "top": (scans.values("document_id", "document__holder_name", "document__doc_type__name")
+                .annotate(n=Count("id")).order_by("-n")[:10]),
+        "suspicious": suspicious,
+        "forged": (ScanLog.objects.filter(document__isnull=True, scanned_at__gte=since).count()
+                   if user.is_superuser else None),
+    })
+
+
+@staff_required
+def reports(request):
+    qs = (Report.objects.filter(document__in=visible_documents(request.user))
+          .select_related("document", "document__ministry", "document__doc_type", "handled_by"))
+    if request.GET.get("show") != "all":
+        qs = qs.filter(status=Report.Status.OPEN)
+    return render(request, "portal/reports.html", {
+        "reports": qs[:100], "show_all": request.GET.get("show") == "all",
+        "admin_ids": set(ministry_ids(request.user, "admin")),
+    })
+
+
+@staff_required
+@require_POST
+def report_close(request, pk):
+    rep = get_object_or_404(Report.objects.filter(document__in=visible_documents(request.user)), pk=pk)
+    if not has_role(request.user, rep.document.ministry_id, "admin"):
+        raise PermissionDenied
+    rep.status = Report.Status.CLOSED
+    rep.handled_by = request.user
+    rep.handled_at = timezone.now()
+    rep.save(update_fields=["status", "handled_by", "handled_at"])
+    _audit(request, "report_closed", rep.document, rep.reason[:100])
+    messages.success(request, "Report marked as reviewed.")
+    return redirect("portal:reports")
+
+
+# ---------- reissue / renewal ----------
+@staff_required
+@require_POST
+def doc_reissue(request, pk):
+    old = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not has_role(request.user, old.ministry_id, "issuer"):
+        raise PermissionDenied
+    if old.status != Document.Status.ACTIVE:
+        messages.error(request, "Only issued documents can be reissued.")
+        return redirect("portal:doc_detail", pk=old.pk)
+    pending = old.replacements.filter(status=Document.Status.DRAFT).first()
+    if pending:
+        messages.warning(request, "A replacement is already waiting for approval.")
+        return redirect("portal:doc_detail", pk=pending.pk)
+    new = Document.objects.create(
+        ministry=old.ministry, doc_type=old.doc_type, holder_name=old.holder_name, data=old.data,
+        photo=old.photo.name if old.photo else "", created_by=request.user, replaces=old)
+    _audit(request, "reissue_started", new, f"replaces document {old.pk}")
+    messages.success(request, "Replacement draft created. Update any details, then have it approved. "
+                              "The old document stops being valid only when the new one is approved.")
+    return redirect("portal:doc_edit", pk=new.pk)
+
+
+# ---------- two-factor login ----------
+def _safe_next(request):
+    nxt = request.POST.get("next") or request.GET.get("next") or ""
+    ok = nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()},
+                                                 require_https=request.is_secure())
+    return nxt if ok else reverse("portal:dashboard")
+
+
+@login_required
+@ratelimit(key="ip", rate="20/m", method="POST", block=True)
+def twofa_verify(request):
+    device = TotpDevice.objects.filter(user=request.user, confirmed=True).first()
+    if device is None:
+        return redirect("portal:twofa_setup")
+    error = ""
+    if request.method == "POST":
+        counter = totp.check(device.secret, request.POST.get("code", ""), device.last_counter)
+        if counter:
+            device.last_counter = counter
+            device.save(update_fields=["last_counter"])
+            request.session["otp_user_id"] = request.user.pk
+            _audit(request, "2fa_ok")
+            return redirect(_safe_next(request))
+        left = totp.consume_backup(device.backup_hashes, request.POST.get("code", ""))
+        if left is not None:  # a one-time recovery code
+            device.backup_hashes = left
+            device.save(update_fields=["backup_hashes"])
+            request.session["otp_user_id"] = request.user.pk
+            _audit(request, "2fa_backup_used", None, f"{len(left)} recovery codes left")
+            messages.warning(request, f"You used a recovery code. {len(left)} left. Generate new codes soon.")
+            return redirect(_safe_next(request))
+        _audit(request, "2fa_failed")
+        error = "That code is wrong or was already used. Wait for the next code and try again."
+    return render(request, "portal/twofa_verify.html", {"error": error, "next": request.GET.get("next", "")})
+
+
+@login_required
+@ratelimit(key="ip", rate="20/m", method="POST", block=True)
+def twofa_setup(request):
+    user = request.user
+    device = TotpDevice.objects.filter(user=user).first()
+    if device and device.confirmed:
+        if request.session.get("otp_user_id") != user.pk:
+            return redirect("portal:twofa_verify")
+        return render(request, "portal/twofa_setup.html", {
+            "enabled": True, "required": required_for(user), "codes_left": len(device.backup_hashes or [])})
+    if device is None:
+        device = TotpDevice.objects.create(user=user, secret=totp.new_secret())
+    error = ""
+    if request.method == "POST":
+        counter = totp.check(device.secret, request.POST.get("code", ""), 0)
+        if counter:
+            plain, hashes = totp.new_backup_codes()
+            device.confirmed = True
+            device.last_counter = counter
+            device.backup_hashes = hashes
+            device.save(update_fields=["confirmed", "last_counter", "backup_hashes"])
+            request.session["otp_user_id"] = user.pk
+            _audit(request, "2fa_enabled")
+            return render(request, "portal/twofa_codes.html", {"codes": plain, "first": True})
+        error = "That code is not correct. Check the phone clock is automatic, then try the newest code."
+    uri = totp.otpauth_uri(device.secret, user.get_username(), "Document Verification")
+    return render(request, "portal/twofa_setup.html", {
+        "enabled": False, "svg": totp.qr_svg(uri), "secret": device.secret, "error": error,
+        "required": required_for(user)})
+
+
+@login_required
+@require_POST
+def twofa_disable(request):
+    device = TotpDevice.objects.filter(user=request.user, confirmed=True).first()
+    if required_for(request.user):
+        messages.error(request, "Two-factor login is required for your account and cannot be turned off.")
+    elif device and request.session.get("otp_user_id") == request.user.pk \
+            and totp.check(device.secret, request.POST.get("code", ""), device.last_counter):
+        device.delete()
+        _audit(request, "2fa_disabled")
+        messages.success(request, "Two-factor login turned off.")
+    else:
+        messages.error(request, "Wrong code. Two-factor login was not changed.")
+    return redirect("portal:twofa_setup")
+
+
+# ---------- exports ----------
+def _cell(value):
+    s = "" if value is None else str(value)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s  # blocks spreadsheet formula injection
+
+
+def _export_scope(request):
+    allowed = ministry_ids(request.user, "admin")
+    if not allowed:
+        raise PermissionDenied("Exports are for ministry admins.")
+    mid = request.GET.get("ministry", "")
+    ids = [int(mid)] if mid.isdigit() and int(mid) in allowed else allowed
+    return ids, parse_date(request.GET.get("from", "") or ""), parse_date(request.GET.get("to", "") or "")
+
+
+@staff_required
+def exports(request):
+    allowed = ministry_ids(request.user, "admin")
+    if not allowed:
+        raise PermissionDenied("Exports are for ministry admins.")
+    return render(request, "portal/exports.html", {"ministries": Ministry.objects.filter(pk__in=allowed)})
+
+
+@staff_required
+def export_download(request):
+    ids, d_from, d_to = _export_scope(request)
+    kind = request.GET.get("kind", "documents")
+    stamp = timezone.localdate().isoformat()
+    LIMIT = 50000
+
+    if kind == "summary":
+        return _summary_pdf(request, ids, d_from, d_to)
+
+    resp = HttpResponse(content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{kind}-{stamp}.csv"'
+    resp.write("\ufeff")  # lets Excel open UTF-8 (Somali characters) correctly
+    w = csv.writer(resp)
+    if kind == "documents":
+        qs = Document.objects.filter(ministry_id__in=ids).select_related("ministry", "doc_type", "created_by", "approved_by")
+        if d_from:
+            qs = qs.filter(created_at__date__gte=d_from)
+        if d_to:
+            qs = qs.filter(created_at__date__lte=d_to)
+        w.writerow(["ministry", "document_type", "holder", "status", "issued", "expires", "short_code",
+                    "external_ref", "created_by", "approved_by", "created_at"])
+        for d in qs.order_by("-created_at")[:LIMIT]:
+            w.writerow([_cell(x) for x in (
+                d.ministry.name, d.doc_type.name, d.holder_name, d.effective_status,
+                d.issued_at.date() if d.issued_at else "", d.expires_at.date() if d.expires_at else "",
+                d.short_code, d.external_ref, d.created_by.get_username(),
+                d.approved_by.get_username() if d.approved_by else "", d.created_at.strftime("%Y-%m-%d %H:%M"))])
+    elif kind == "scans":
+        qs = ScanLog.objects.filter(document__ministry_id__in=ids).select_related("document", "document__ministry")
+        if d_from:
+            qs = qs.filter(scanned_at__date__gte=d_from)
+        if d_to:
+            qs = qs.filter(scanned_at__date__lte=d_to)
+        w.writerow(["time", "ministry", "document_holder", "result", "ip"])
+        for s in qs.order_by("-scanned_at")[:LIMIT]:
+            w.writerow([_cell(x) for x in (s.scanned_at.strftime("%Y-%m-%d %H:%M:%S"), s.document.ministry.name,
+                                           s.document.holder_name, s.result, s.ip)])
+    elif kind == "audit":
+        qs = AuditLog.objects.filter(document__ministry_id__in=ids).select_related("user", "document")
+        if d_from:
+            qs = qs.filter(at__date__gte=d_from)
+        if d_to:
+            qs = qs.filter(at__date__lte=d_to)
+        w.writerow(["time", "user", "action", "document_holder", "detail", "ip"])
+        for a in qs.order_by("-at")[:LIMIT]:
+            w.writerow([_cell(x) for x in (a.at.strftime("%Y-%m-%d %H:%M:%S"), a.user.get_username() if a.user else "",
+                                           a.action, a.document.holder_name if a.document else "", a.detail, a.ip)])
+    else:
+        raise Http404
+    return resp
+
+
+def _summary_pdf(request, ids, d_from, d_to):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    docs = Document.objects.filter(ministry_id__in=ids).select_related("ministry", "doc_type")
+    scans = ScanLog.objects.filter(document__ministry_id__in=ids)
+    if d_from:
+        docs, scans = docs.filter(created_at__date__gte=d_from), scans.filter(scanned_at__date__gte=d_from)
+    if d_to:
+        docs, scans = docs.filter(created_at__date__lte=d_to), scans.filter(scanned_at__date__lte=d_to)
+
+    by_type = Counter((d.ministry.name, d.doc_type.name, d.effective_status) for d in docs[:50000])
+    rows = [["Ministry", "Document type", "Status", "Count"]] + [[a, b, c, n] for (a, b, c), n in sorted(by_type.items())]
+    scan_rows = [["Scan result", "Count"]] + [[r["result"], r["n"]] for r in
+                                              scans.values("result").annotate(n=Count("id")).order_by("-n")]
+    names = ", ".join(Ministry.objects.filter(pk__in=ids).values_list("name", flat=True))
+    period = f"{d_from or 'start'} to {d_to or 'today'}"
+
+    def table(data):
+        t = Table(data, repeatRows=1)
+        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0b5d3b")),
+                               ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                               ("FONTSIZE", (0, 0), (-1, -1), 8),
+                               ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#bbbbbb")),
+                               ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f3f5f4")])]))
+        return t
+
+    styles = getSampleStyleSheet()
+    out = io.BytesIO()
+    SimpleDocTemplate(out, pagesize=A4, title="Verification summary").build([
+        Paragraph("Document verification summary", styles["Title"]),
+        Paragraph(f"{names}<br/>Period: {period}<br/>Generated: {timezone.localtime():%d %b %Y %H:%M}", styles["Normal"]),
+        Spacer(1, 12), Paragraph("Documents", styles["Heading2"]), table(rows),
+        Spacer(1, 12), Paragraph(f"Public scans ({scans.count()})", styles["Heading2"]), table(scan_rows)])
+    resp = HttpResponse(out.getvalue(), content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="summary-{timezone.localdate()}.pdf"'
+    return resp
+
+
+# ---------- template design ----------
+def _admin_types(user):
+    return DocumentType.objects.filter(ministry_id__in=ministry_ids(user, "admin")).select_related("ministry")
+
+
+@staff_required
+def design_list(request):
+    types = _admin_types(request.user).order_by("ministry__name", "name")
+    if not types:
+        raise PermissionDenied("Design is for ministry admins.")
+    return render(request, "portal/design_list.html", {"types": types})
+
+
+@staff_required
+def design_edit(request, type_id):
+    dt = get_object_or_404(_admin_types(request.user), pk=type_id)
+    form = DesignForm(dt, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        dt.layout_config = form.config()
+        dt.save(update_fields=["layout_config"])
+        _audit(request, "design_updated", None, f"{dt.ministry.name}: {dt.name}")
+        messages.success(request, "Design saved. It applies to documents issued from now on; "
+                                  "already issued PDFs do not change.")
+        if request.POST.get("action") == "preview":
+            return redirect("portal:design_preview", type_id=dt.pk)
+        return redirect("portal:design_list")
+    return render(request, "portal/design_form.html", {"form": form, "doc_type": dt})
+
+
+@staff_required
+def design_preview(request, type_id):
+    dt = get_object_or_404(_admin_types(request.user), pk=type_id)
+    now = timezone.now()
+    data = {}
+    for key, spec in (dt.fields_schema or {}).items():
+        kind = spec.get("type", "text") if isinstance(spec, dict) else spec
+        data[key] = {"date": "1990-01-01", "number": "123"}.get(kind, "Sample")
+    pid = uuid.uuid4()
+    doc = Document(ministry=dt.ministry, doc_type=dt, holder_name="Sample Holder Name", data=data, public_id=pid,
+                   issued_at=now, expires_at=now + timedelta(days=dt.validity_days or 365),
+                   status=Document.Status.ACTIVE, short_code=short_code_for(pid))
+    doc._preview_photo = placeholder_photo_bytes()
+    resp = HttpResponse(build_pdf(doc, preview=True), content_type="application/pdf")
+    resp["Content-Disposition"] = 'inline; filename="design-preview.pdf"'
+    return resp
+
+
+@login_required
+@require_POST
+def twofa_codes(request):
+    """New set of one-time recovery codes (the old ones stop working)."""
+    device = TotpDevice.objects.filter(user=request.user, confirmed=True).first()
+    if device is None or request.session.get("otp_user_id") != request.user.pk:
+        return redirect("portal:twofa_verify")
+    plain, hashes = totp.new_backup_codes()
+    device.backup_hashes = hashes
+    device.save(update_fields=["backup_hashes"])
+    _audit(request, "2fa_codes_regenerated")
+    return render(request, "portal/twofa_codes.html", {"codes": plain, "first": False})
+
+
+# ---------- register existing paper documents ----------
+def _midnight(d):
+    return timezone.make_aware(dt_mod.datetime.combine(d, dt_mod.time(12, 0)))
+
+
+@staff_required
+def legacy_new(request, type_id=None):
+    types = _issuer_types(request.user).order_by("ministry__name", "name")
+    if type_id is None:
+        return render(request, "portal/legacy_choose.html", {"types": types})
+    dt = get_object_or_404(types, pk=type_id)
+    form = LegacyForm(dt, request.POST or None, request.FILES or None, allow_issue_now=request.user.is_superuser)
+    if request.method == "POST" and form.is_valid():
+        c = form.cleaned_data
+        ref = c.get("reference", "")
+        if ref and Document.objects.filter(ministry=dt.ministry, external_ref=ref).exists():
+            form.add_error("reference", "A paper with this number is already registered.")
+        else:
+            doc = Document(ministry=dt.ministry, doc_type=dt, created_by=request.user, is_legacy=True,
+                           holder_name=c["holder_name"], data=form.build_data(), external_ref=ref,
+                           issued_at=_midnight(c["issue_date"]),
+                           expires_at=_midnight(c["expiry_date"]) if c.get("expiry_date") else None)
+            if c.get("photo"):
+                doc.photo = c["photo"]
+            if c.get("scan"):
+                doc.legacy_scan = c["scan"]
+            doc.save()
+            _audit(request, "legacy_registered", doc)
+            if request.user.is_superuser and c.get("issue_now"):
+                doc.approve(request.user, allow_self=True)
+                _audit(request, "approved", doc, "super admin, issued immediately")
+                messages.success(request, "Registered. Download the QR sticker and stick it on the paper.")
+            else:
+                messages.success(request, "Saved as a draft. A different approver must approve it before the sticker is valid.")
+            return redirect("portal:doc_detail", pk=doc.pk)
+    return render(request, "portal/legacy_form.html", {"form": form, "doc_type": dt})
+
+
+@staff_required
+def doc_scan(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not doc.legacy_scan:
+        raise Http404
+    _audit(request, "downloaded", doc, "legacy scan")
+    return FileResponse(doc.legacy_scan.open("rb"), as_attachment=True, filename=doc.legacy_scan.name.split("/")[-1])
+
+
+# ---------- health and backups (super admin) ----------
+STARTED = timezone.now()
+
+
+def _gz_response(data):
+    resp = HttpResponse(data, content_type="application/gzip")
+    resp["Content-Disposition"] = f'attachment; filename="backup-{timezone.localdate()}.json.gz"'
+    return resp
+
+
+@login_required
+def health(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    from django.contrib.auth import get_user_model
+    from api.models import WebhookDelivery
+
+    t0 = time.perf_counter()
+    with connection.cursor() as cur:
+        cur.execute("SELECT 1")
+    db_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    now = timezone.now()
+    day = now - timedelta(days=1)
+    stored = StoredFile.objects.aggregate(n=Count("id"), size=Sum("size"))
+    last_backup = AuditLog.objects.filter(action__in=["backup_downloaded", "backup_cron"]).order_by("-at").first()
+    no_2fa = get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(totp__confirmed=True).count()
+    try:
+        import pyhanko  # noqa: F401
+        signing = "trusted certificate" if os.environ.get("PDF_SIGN_P12_BASE64") else "self-signed certificate"
+        if os.environ.get("PDF_SIGNING", "1") != "1":
+            signing = "turned off"
+    except ImportError:
+        signing = "unavailable (pyHanko not installed)"
+
+    checks = [
+        ("Debug mode is off", not settings.DEBUG, "DEBUG must be 0 in production"),
+        ("HTTPS is enforced", bool(getattr(settings, "SECURE_SSL_REDIRECT", False)), ""),
+        ("Signing key is strong", len(settings.VERIFY_SIGNING_KEY) >= 32, "Use 40+ random characters"),
+        ("Two-factor login policy", settings.REQUIRE_2FA != "off", f"REQUIRE_2FA={settings.REQUIRE_2FA}"),
+        ("Super admins all use 2FA", no_2fa == 0, f"{no_2fa} super admin(s) have not enrolled" if no_2fa else ""),
+        ("Scheduled backup token set", bool(os.environ.get("BACKUP_TOKEN")), "Set BACKUP_TOKEN and use the GitHub workflow"),
+        ("Backup in the last 2 days", bool(last_backup and last_backup.at > now - timedelta(days=2)),
+         f"Last: {last_backup.at:%d %b %H:%M}" if last_backup else "No backup recorded"),
+    ]
+    stats = [
+        ("Database response", f"{db_ms} ms"),
+        ("App running since", f"{timezone.localtime(STARTED):%d %b %H:%M} (restarts on free hosting wipe nothing, but cause slow first requests)"),
+        ("Documents", Document.objects.count()),
+        ("Public scans, 24 h", ScanLog.objects.filter(scanned_at__gte=day).count()),
+        ("Forged / unknown codes, 24 h", ScanLog.objects.filter(document__isnull=True, scanned_at__gte=day).count()),
+        ("Open public reports", Report.objects.filter(status=Report.Status.OPEN).count()),
+        ("Failed 2FA attempts, 24 h", AuditLog.objects.filter(action="2fa_failed", at__gte=day).count()),
+        ("Failed webhook deliveries, 24 h", WebhookDelivery.objects.filter(status="failed", created_at__gte=day).count()),
+        ("Files stored in database", f"{stored['n'] or 0} files, {round((stored['size'] or 0) / 1048576, 1)} MB"),
+        ("File storage", os.environ.get("FILE_STORAGE", "filesystem")),
+        ("PDF digital signing", signing),
+    ]
+    return render(request, "portal/health.html", {"checks": checks, "stats": stats})
+
+
+@login_required
+@require_POST
+def backup_download(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    _audit(request, "backup_downloaded")
+    return _gz_response(make_backup())
+
+
+@csrf_exempt
+@ratelimit(key="ip", rate="10/h", block=True)
+def backup_cron(request):
+    """For a scheduler (see .github/workflows/backup.yml): Authorization: Bearer <BACKUP_TOKEN>."""
+    expected = os.environ.get("BACKUP_TOKEN", "")
+    header = request.META.get("HTTP_AUTHORIZATION", "")
+    if not expected or not header.startswith("Bearer ") or not hmac.compare_digest(header[7:].strip(), expected):
+        raise Http404
+    AuditLog.objects.create(user=None, action="backup_cron", detail="scheduled download",
+                            ip=request.META.get("REMOTE_ADDR"))
+    return _gz_response(make_backup())

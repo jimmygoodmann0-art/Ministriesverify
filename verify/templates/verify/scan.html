@@ -1,0 +1,121 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<style>
+  .cam{position:relative;background:#000;border-radius:14px;overflow:hidden;max-width:440px;margin:12px auto}
+  video{width:100%;display:block;max-height:60vh;object-fit:cover}
+  .frame{position:absolute;inset:18% 18%;border:3px solid rgba(255,255,255,.85);border-radius:16px;pointer-events:none}
+  .res .banner{font-size:1.5rem}
+  .big{font-size:1.15rem;font-weight:700}
+  ul.hist{list-style:none;padding:0;margin:0;font-size:.88rem}
+  ul.hist li{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid #e2e4e8;align-items:center}
+  .dot{width:10px;height:10px;border-radius:50%;flex:none}
+</style>
+<div class="card" id="scanbox"><div class="body">
+  <h1 style="font-size:1.2rem;margin:0 0 8px">{{ t.scan_title }}</h1>
+  <div class="cam" id="cam" hidden><video id="v" playsinline muted></video><div class="frame"></div></div>
+  <p class="note" id="hint">{{ t.scan_hint }}</p>
+  <button id="start">{{ t.scan_start }}</button>
+  <form id="manual" style="margin-top:14px"><label class="note" style="display:block;text-align:left">{{ t.scan_manual }}</label>
+    <input type="text" id="code" placeholder="ABCD-EFGH-JKLM" autocomplete="off"><button>{{ t.home_find }}</button></form>
+  <p class="note">{{ t.scan_install }}</p>
+</div></div>
+
+<div class="card res" id="result" hidden></div>
+
+<div class="card" id="histbox" hidden><div class="body">
+  <strong>{{ t.scan_history }}</strong>
+  <ul class="hist" id="hist"></ul>
+  <button id="clear" style="background:#667">{{ t.scan_clear }}</button>
+</div></div>
+
+{{ ui|json_script:"ui" }}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js" defer></script>
+<script>
+(function () {
+  const UI = JSON.parse(document.getElementById('ui').textContent);
+  const $ = id => document.getElementById(id);
+  const video = $('v'), canvas = document.createElement('canvas');
+  const COLORS = {VALID: '#1b8a3a', EXPIRED: '#b7791f', REVOKED: '#b42318', INVALID: '#b42318', SUPERSEDED: '#6b5b95'};
+  let stream = null, scanning = false, busy = false;
+  const detector = ('BarcodeDetector' in window) ? new BarcodeDetector({formats: ['qr_code']}) : null;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function history() { try { return JSON.parse(localStorage.getItem('scanHistory') || '[]'); } catch (e) { return []; } }
+  function saveHistory(r) {
+    try {
+      const h = history(); h.unshift({t: Date.now(), state: r.state, label: r.label, holder: r.holder || '', doc: r.document || ''});
+      localStorage.setItem('scanHistory', JSON.stringify(h.slice(0, 30)));
+    } catch (e) {}
+    renderHistory();
+  }
+  function renderHistory() {
+    const h = history();
+    $('histbox').hidden = !h.length;
+    $('hist').innerHTML = h.map(x => '<li><span class="dot" style="background:' + (COLORS[x.state] || '#667') + '"></span><span style="flex:1"><strong>' +
+      esc(x.holder || '-') + '</strong> <span style="color:#667">' + esc(x.doc) + '</span></span><span style="color:#667">' +
+      new Date(x.t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) + '</span></li>').join('');
+  }
+  function show(r) {
+    const box = $('result');
+    let html = '<div class="banner" style="background:' + (COLORS[r.state] || '#b42318') + '">' + esc(r.label) + '</div><div class="body">';
+    if (r.holder) {
+      if (r.photo) html += '<img class="photo" src="' + esc(r.photo) + '" alt="">';
+      html += '<dl><dt>' + esc(UI.issued_by) + '</dt><dd>' + esc(r.ministry) + '</dd><dt>' + esc(UI.document) + '</dt><dd>' + esc(r.document) +
+        '</dd><dt>' + esc(UI.holder) + '</dt><dd class="big">' + esc(r.holder) + '</dd><dt>' + esc(UI.security_code) + '</dt><dd class="big">' + esc(r.security_code) +
+        '</dd><dt>' + esc(UI.expires) + '</dt><dd>' + esc(r.expires || UI.no_expiry) + '</dd></dl>';
+      if (r.legacy) html += '<p class="note">' + esc(UI.legacy_note) + '</p>';
+      if (r.state === 'SUPERSEDED') html += '<p class="err"><strong>' + esc(UI.superseded_note) + '</strong></p>';
+    } else html += '<p>' + esc(r.message || UI.invalid_text) + '</p>';
+    html += '<button id="again">' + esc(UI.scan_next) + '</button></div>';
+    box.innerHTML = html; box.hidden = false;
+    $('again').onclick = () => { box.hidden = true; busy = false; };
+    box.scrollIntoView({behavior: 'smooth'});
+    if (navigator.vibrate) navigator.vibrate(r.state === 'VALID' ? 80 : [80, 60, 80]);
+  }
+  async function check(code) {
+    busy = true;
+    $('hint').textContent = UI.scan_checking;
+    try {
+      const resp = await fetch('/scan/check?code=' + encodeURIComponent(code) + '&lang={{ lang }}', {headers: {'Accept': 'application/json'}});
+      const r = await resp.json();
+      saveHistory(r); show(r);
+    } catch (e) {
+      show({state: 'INVALID', label: UI.invalid, message: UI.scan_offline});
+    }
+    $('hint').textContent = '{{ t.scan_hint }}';
+  }
+  async function tick() {
+    if (!scanning) return;
+    if (!busy && video.readyState >= 2) {
+      try {
+        let value = null;
+        if (detector) {
+          const codes = await detector.detect(video);
+          if (codes.length) value = codes[0].rawValue;
+        } else if (window.jsQR) {
+          canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+          const ctx = canvas.getContext('2d', {willReadFrequently: true});
+          ctx.drawImage(video, 0, 0);
+          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const q = jsQR(img.data, img.width, img.height);
+          if (q) value = q.data;
+        }
+        if (value) await check(value);
+      } catch (e) {}
+    }
+    setTimeout(() => requestAnimationFrame(tick), 180);
+  }
+  $('start').onclick = async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}, audio: false});
+      video.srcObject = stream; await video.play();
+      $('cam').hidden = false; $('start').hidden = true; scanning = true; tick();
+    } catch (e) { $('hint').textContent = UI.scan_nocam; }
+  };
+  $('manual').onsubmit = ev => { ev.preventDefault(); const v = $('code').value.trim(); if (v) check(v); };
+  $('clear').onclick = () => { try { localStorage.removeItem('scanHistory'); } catch (e) {} renderHistory(); };
+  renderHistory();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+})();
+</script>
+{% endblock %}

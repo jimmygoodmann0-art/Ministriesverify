@@ -1,0 +1,71 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ doc.holder_name }}{% endblock %}
+{% block content %}
+<h1>{{ doc.holder_name }} <span class="badge {{ doc.effective_status }}">{{ doc.effective_status }}</span></h1>
+
+<div class="card">
+  {% if doc.photo %}<img class="photo" src="{{ doc.photo.url }}" alt="">{% endif %}
+  <dl>
+    <dt>Ministry</dt><dd>{{ doc.ministry.name }}</dd>
+    <dt>Document</dt><dd>{{ doc.doc_type.name }}</dd>
+    {% for label, value in data_items %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    <dt>Created by</dt><dd>{{ doc.created_by.get_username }}, {{ doc.created_at|date:"j M Y H:i" }}</dd>
+    <dt>Approved by</dt><dd>{{ doc.approved_by.get_username|default:"-" }}</dd>
+    <dt>Issued</dt><dd>{{ doc.issued_at|date:"j M Y"|default:"-" }}</dd>
+    <dt>Expires</dt><dd>{% if doc.expires_at %}{{ doc.expires_at|date:"j M Y" }}{% else %}No expiry{% endif %}</dd>
+    <dt>Public scans</dt><dd>{{ scan_count }}</dd>
+    {% if doc.is_legacy %}<dt>Type</dt><dd>Registered paper document (QR sticker){% if doc.legacy_scan %} · <a href="{% url 'portal:doc_scan' doc.pk %}">download scan</a>{% endif %}</dd>{% endif %}
+    {% if doc.short_code %}<dt>Short code</dt><dd><code>{{ doc.short_code }}</code></dd>{% endif %}
+    {% if security_code %}<dt>Security code</dt><dd><code>{{ security_code }}</code> <span class="mute">(printed on the card, shown on the verify page)</span></dd>{% endif %}
+    {% if doc.replaces %}<dt>Replaces</dt><dd><a href="{% url 'portal:doc_detail' doc.replaces.pk %}">earlier version #{{ doc.replaces.pk }}</a> ({{ doc.replaces.effective_status }})</dd>{% endif %}
+    {% for r in replacements %}<dt>Replaced by</dt><dd><a href="{% url 'portal:doc_detail' r.pk %}">version #{{ r.pk }}</a> ({{ r.effective_status }})</dd>{% endfor %}
+  </dl>
+  <div style="clear:both"></div>
+</div>
+
+<div class="card row">
+  {% if doc.issued_file %}<a class="btn" href="{% url 'portal:doc_download' doc.pk %}">Download PDF</a>{% endif %}
+  {% if can_approve %}
+    <form method="post" action="{% url 'portal:doc_approve' doc.pk %}">{% csrf_token %}
+      <button class="btn" onclick="return confirm('Approve and issue this document? This activates its QR code.')">Approve and issue</button></form>
+  {% endif %}
+  {% if can_reissue %}
+    <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}
+      <button class="btn alt" onclick="return confirm('Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved.')">Reissue / renew</button></form>
+  {% endif %}
+  {% if can_edit %}<a class="btn alt" href="{% url 'portal:doc_edit' doc.pk %}">Edit draft</a>{% endif %}
+  {% if can_delete %}
+    <form method="post" action="{% url 'portal:doc_delete' doc.pk %}">{% csrf_token %}
+      <button class="btn danger" onclick="return confirm('Delete this draft?')">Delete draft</button></form>
+  {% endif %}
+  {% if needs_other_approver %}<span class="mute">You created this draft, so a different approver must approve it.</span>{% endif %}
+</div>
+
+{% if link %}
+<div class="card"><h2>Verification link (encoded in the QR)</h2><code class="link">{{ link }}</code></div>
+{% endif %}
+
+{% if can_revoke %}
+<div class="card"><h2>Revoke</h2>
+  <p class="mute">Use for lost, stolen, cancelled or fraudulent documents. Takes effect immediately on every printed copy.</p>
+  <form method="post" action="{% url 'portal:doc_revoke' doc.pk %}">{% csrf_token %}
+    {{ revoke_form.reason }}
+    <p><button class="btn danger" onclick="return confirm('Revoke this document? This cannot be undone.')">Revoke document</button></p>
+  </form>
+</div>
+{% endif %}
+
+{% if doc.status == "revoked" and doc.revocation %}
+<div class="card"><h2>Revoked</h2>
+  <p>{{ doc.revocation.reason }}</p>
+  <p class="mute">{{ doc.revocation.revoked_by.get_username }}, {{ doc.revocation.revoked_at|date:"j M Y H:i" }}</p></div>
+{% endif %}
+
+<div class="card"><h2>History</h2>
+  <div class="scroll"><table>
+  {% for a in audit %}
+    <tr><td class="mute">{{ a.at|date:"j M Y H:i" }}</td><td>{{ a.user.get_username|default:"-" }}</td><td>{{ a.action }}</td><td class="mute">{{ a.detail }}</td></tr>
+  {% empty %}<tr><td class="mute">No activity recorded.</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endblock %}

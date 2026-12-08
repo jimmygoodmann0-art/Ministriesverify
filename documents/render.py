@@ -1,0 +1,490 @@
+"""PDF generation: ID cards (CR80, 2 sides), A4 letters, and A4 print sheets of cards.
+
+ReportLab only. The QR is drawn as vector so it prints sharp at any size.
+PDFs use invariant=1 so identical input gives identical bytes (stable SHA-256).
+Look and feel is controlled per document type by DocumentType.layout_config (see DEFAULT_CFG).
+"""
+import hashlib
+import io
+import math
+from urllib.parse import urlparse
+
+from django.core.files.base import ContentFile
+from reportlab.graphics import renderPDF
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
+from reportlab.lib.colors import HexColor, black, white
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen import canvas
+
+from .signing import check_code, short_code_for, verify_url
+
+CARD_SIZE = (85.6 * mm, 54 * mm)  # ISO/IEC 7810 ID-1 (CR80)
+A4 = (210 * mm, 297 * mm)
+LABEL_SIZE = (63.5 * mm, 38.1 * mm)  # standard 21-per-sheet A4 address label (e.g. Avery L7160)
+
+DEFAULT_CFG = {
+    # shared
+    "accent_color": "",          # blank = ministry colour
+    "show_logo": True,
+    "footer_text": "",
+    # ID card
+    "card_style": "band",        # band | line
+    "title_text": "",            # blank = ministry name
+    "subtitle_text": "",         # blank = document type name
+    "front_fields": "",          # comma-separated data keys, blank = first four
+    "show_dates": True,
+    "back_text": "",             # blank = default scan instructions
+    # letter
+    "letter_subtitle": "Puntland State of Somalia",
+    "show_photo": True,
+    "signature_label": "",       # blank = ministry signatory title
+    "font_size": 11,
+    "qr_side": "right",          # right | left
+}
+
+
+def cfg(doc_type):
+    c = dict(DEFAULT_CFG)
+    c.update(doc_type.layout_config or {})
+    return c
+
+
+# ---------- helpers ----------
+def _color(ministry, k):
+    for value in (k.get("accent_color"), ministry.primary_color, "#0b5d3b"):
+        try:
+            return HexColor(value)
+        except Exception:
+            continue
+
+
+def _image(field, override=None):
+    """ImageReader from bytes (design preview) or from the file storage; None if missing."""
+    try:
+        if override:
+            return ImageReader(io.BytesIO(override))
+        if field and field.name:
+            with field.storage.open(field.name, "rb") as f:
+                return ImageReader(io.BytesIO(f.read()))
+    except Exception:
+        pass
+    return None
+
+
+def _fmt(dt):
+    return dt.strftime("%d %b %Y") if dt else "-"
+
+
+def _ref(doc):
+    return str(doc.public_id).split("-")[0].upper()
+
+
+def _short(doc):
+    return getattr(doc, "short_code", None) or short_code_for(doc.public_id)
+
+
+def draw_qr(c, url, x, y, size):
+    """Vector QR (error correction M) on a white quiet-zone box."""
+    pad = size * 0.06
+    c.setFillColor(white)
+    c.rect(x - pad, y - pad, size + 2 * pad, size + 2 * pad, stroke=0, fill=1)
+    widget = QrCodeWidget(url, barLevel="M", barBorder=0)
+    x0, y0, x1, y1 = widget.getBounds()
+    d = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
+    d.add(widget)
+    renderPDF.draw(d, c, x, y)
+
+
+def _fit_image(c, img, x, y, w, h):
+    c.drawImage(img, x, y, w, h, preserveAspectRatio=True, anchor="c", mask="auto")
+
+
+def _pattern(c, x, y, w, h, color):
+    """Faint wave lines: hard to reproduce cleanly on a photocopy or phone screenshot."""
+    c.saveState()
+    c.setStrokeColor(color)
+    c.setStrokeAlpha(0.12)
+    c.setLineWidth(0.3)
+    lines = 14
+    for k in range(lines):
+        p = c.beginPath()
+        base = y + h * k / lines
+        for i in range(0, int(w) + 1, 3):
+            yy = base + 1.6 * mm * math.sin(i / 8.0 + k * 0.7)
+            if i == 0:
+                p.moveTo(x + i, yy)
+            else:
+                p.lineTo(x + i, yy)
+        c.drawPath(p, stroke=1, fill=0)
+    c.restoreState()
+
+
+def _microprint(c, x, y, width, text, color):
+    """Tiny repeating text. Looks like a line to the eye, solid blur when photocopied."""
+    size = 2.0
+    line = ""
+    while stringWidth(line + text + " ", "Helvetica", size) < width:
+        line += text + " "
+    c.saveState()
+    c.setFont("Helvetica", size)
+    c.setFillColor(color)
+    c.drawString(x, y, line)
+    c.restoreState()
+
+
+def _watermark(c, W, H, text="SAMPLE"):
+    c.saveState()
+    c.setFillColor(HexColor("#b42318"))
+    c.setFillAlpha(0.18)
+    c.setFont("Helvetica-Bold", min(W, H) * 0.22)
+    c.translate(W / 2, H / 2)
+    c.rotate(28)
+    c.drawCentredString(0, 0, text)
+    c.restoreState()
+
+
+def _wrap(c, text, font, size, width, x, y, leading, color=black):
+    c.setFont(font, size)
+    c.setFillColor(color)
+    for para in text.split("\n"):
+        for line in simpleSplit(para, font, size, width) or [""]:
+            c.drawString(x, y, line)
+            y -= leading
+    return y
+
+
+# ---------- ID card ----------
+def _card_front(c, doc, k):
+    W, H = CARD_SIZE
+    brand = _color(doc.ministry, k)
+    logo = _image(doc.ministry.logo) if k["show_logo"] else None
+    photo = _image(doc.photo, getattr(doc, "_preview_photo", None))
+    title = (k["title_text"] or doc.ministry.name).upper()
+    subtitle = k["subtitle_text"] or doc.doc_type.name
+
+    _pattern(c, 0, 0, W, H - 13 * mm, brand)
+
+    if k["card_style"] == "line":
+        c.setFillColor(brand)
+        c.rect(0, H - 1.6 * mm, W, 1.6 * mm, stroke=0, fill=1)
+        tx = 3 * mm
+        if logo:
+            _fit_image(c, logo, 2.5 * mm, H - 11.5 * mm, 9 * mm, 9 * mm)
+            tx = 13 * mm
+        c.setFillColor(brand)
+        c.setFont("Helvetica-Bold", 7.5)
+        c.drawString(tx, H - 6.5 * mm, title[:44])
+        c.setFillColor(HexColor("#444444"))
+        c.setFont("Helvetica", 6.5)
+        c.drawString(tx, H - 10.5 * mm, subtitle[:50])
+    else:
+        c.setFillColor(brand)
+        c.rect(0, H - 13 * mm, W, 13 * mm, stroke=0, fill=1)
+        tx = 3 * mm
+        if logo:
+            _fit_image(c, logo, 2 * mm, H - 11.5 * mm, 10 * mm, 10 * mm)
+            tx = 14 * mm
+        c.setFillColor(white)
+        c.setFont("Helvetica-Bold", 7.5)
+        c.drawString(tx, H - 6 * mm, title[:44])
+        c.setFont("Helvetica", 6.5)
+        c.drawString(tx, H - 10 * mm, subtitle[:50])
+
+    if photo:
+        _fit_image(c, photo, 3 * mm, 4 * mm, 24 * mm, 30 * mm)
+    else:
+        c.setStrokeColor(brand)
+        c.rect(3 * mm, 4 * mm, 24 * mm, 30 * mm, stroke=1, fill=0)
+
+    x, y = 31 * mm, H - 19 * mm
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(x, y, doc.holder_name[:30])
+    y -= 5 * mm
+    data = doc.data or {}
+    wanted = [s.strip() for s in k["front_fields"].split(",") if s.strip()] or list(data)[:4]
+    c.setFont("Helvetica", 6.5)
+    for key in [w for w in wanted if w in data][:5]:
+        c.setFillColor(HexColor("#555555"))
+        c.drawString(x, y, str(key).replace("_", " ").title()[:16] + ":")
+        c.setFillColor(black)
+        c.drawString(x + 22 * mm, y, str(data[key])[:22])
+        y -= 3.8 * mm
+    if k["show_dates"]:
+        for label, value in (("Issued:", _fmt(doc.issued_at)),
+                             ("Expires:", _fmt(doc.expires_at) if doc.expires_at else "No expiry")):
+            c.setFillColor(HexColor("#555555"))
+            c.drawString(x, y, label)
+            c.setFillColor(black)
+            c.drawString(x + 22 * mm, y, value)
+            y -= 3.8 * mm
+
+    c.setFont("Helvetica", 5)
+    c.setFillColor(HexColor("#555555"))
+    c.drawRightString(W - 2 * mm, 3.2 * mm, f"Ref {_ref(doc)}   Security code {check_code(doc)}")
+    _microprint(c, 2 * mm, 1.2 * mm, W - 4 * mm, f"{doc.ministry.slug.upper()} {_ref(doc)}", brand)
+
+
+def _card_back(c, doc, k):
+    W, H = CARD_SIZE
+    brand = _color(doc.ministry, k)
+    url = verify_url(doc)
+    c.setFillColor(brand)
+    c.rect(0, 0, W, 6 * mm, stroke=0, fill=1)
+    c.setFillColor(white)
+    c.setFont("Helvetica", 5.5)
+    footer = k["footer_text"] or f"Verify only at {urlparse(url).netloc}"
+    c.drawCentredString(W / 2, 2.2 * mm, footer[:90])
+
+    qr = 28 * mm
+    qx, qy = 5 * mm, 14.5 * mm
+    draw_qr(c, url, qx, qy, qr)
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 6.5)
+    c.drawCentredString(qx + qr / 2, qy - 4 * mm, _short(doc))
+    c.setFont("Helvetica", 4.8)
+    c.setFillColor(HexColor("#555555"))
+    c.drawCentredString(qx + qr / 2, qy - 6.6 * mm, "If the QR will not scan, type this code")
+
+    tx = 40 * mm
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawString(tx, H - 13 * mm, "Scan to verify")
+    text = k["back_text"] or ("Scan this code with a phone camera. The page must show VALID and the same name, "
+                              "photo and security code as this card. If not, do not accept this card.")
+    _wrap(c, text, "Helvetica", 6.3, W - tx - 4 * mm, tx, H - 18 * mm, 3.4 * mm)
+
+
+# ---------- A4 letter ----------
+class _SafeDict(dict):
+    def __missing__(self, key):
+        return "{" + key + "}"
+
+
+def _letter_body(doc):
+    ctx = _SafeDict(doc.data or {})
+    ctx["holder_name"] = doc.holder_name
+    ctx["issued_at"] = _fmt(doc.issued_at)
+    ctx["expires_at"] = _fmt(doc.expires_at) if doc.expires_at else "No expiry"
+    text = doc.doc_type.body_template or "This is to certify the above-named holder under {holder_name}."
+    try:
+        return text.format_map(ctx)
+    except (ValueError, IndexError):
+        return text
+
+
+def _letter(c, doc, k):
+    W, H = A4
+    brand = _color(doc.ministry, k)
+    url = verify_url(doc)
+    logo = _image(doc.ministry.logo) if k["show_logo"] else None
+    margin = 20 * mm
+    size = max(9, min(14, int(k["font_size"] or 11)))
+
+    _pattern(c, 0, 14 * mm, W, H - 22 * mm, brand)
+    c.setFillColor(brand)
+    c.rect(0, H - 8 * mm, W, 8 * mm, stroke=0, fill=1)
+    tx = margin
+    if logo:
+        _fit_image(c, logo, margin, H - 38 * mm, 22 * mm, 22 * mm)
+        tx = margin + 26 * mm
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(tx, H - 25 * mm, (k["title_text"] or doc.ministry.name)[:60])
+    c.setFont("Helvetica", 9)
+    c.setFillColor(HexColor("#555555"))
+    c.drawString(tx, H - 31 * mm, k["letter_subtitle"][:80])
+    c.setStrokeColor(brand)
+    c.setLineWidth(1)
+    c.line(margin, H - 42 * mm, W - margin, H - 42 * mm)
+
+    c.setFillColor(black)
+    c.setFont("Helvetica", 9)
+    c.drawRightString(W - margin, H - 50 * mm, f"Ref: {_ref(doc)}    Date: {_fmt(doc.issued_at)}")
+    c.setFont("Helvetica-Bold", 14)
+    c.drawCentredString(W / 2, H - 66 * mm, (k["subtitle_text"] or doc.doc_type.name).upper())
+
+    photo = _image(doc.photo, getattr(doc, "_preview_photo", None)) if k["show_photo"] else None
+    body_width = W - 2 * margin - (36 * mm if photo else 0)
+    y = H - 82 * mm
+    for para in _letter_body(doc).split("\n"):
+        y = _wrap(c, para, "Helvetica", size, body_width, margin, y, size * 1.45) - 2 * mm
+    if photo:
+        _fit_image(c, photo, W - margin - 30 * mm, H - 100 * mm, 30 * mm, 38 * mm)
+
+    # signature block + QR (sides swap with qr_side)
+    qr = 32 * mm
+    left = k["qr_side"] == "left"
+    qx = margin if left else W - margin - qr
+    sx = W - margin - 60 * mm if left else margin
+    approver = ""
+    if doc.approved_by:
+        approver = doc.approved_by.get_full_name() or doc.approved_by.get_username()
+    c.setStrokeColor(black)
+    c.setLineWidth(0.6)
+    c.line(sx, 62 * mm, sx + 60 * mm, 62 * mm)
+    c.setFillColor(black)
+    c.setFont("Helvetica", 10)
+    c.drawString(sx, 57 * mm, approver)
+    c.setFont("Helvetica", 9)
+    c.setFillColor(HexColor("#555555"))
+    c.drawString(sx, 52.5 * mm, (k["signature_label"] or doc.ministry.signatory_title or "Authorised signatory")[:50])
+    if doc.expires_at:
+        c.drawString(sx, 47 * mm, f"Valid until {_fmt(doc.expires_at)}")
+    c.drawString(sx, 42 * mm, f"Security code {check_code(doc)}")
+
+    draw_qr(c, url, qx, 38 * mm, qr)
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawCentredString(qx + qr / 2, 33 * mm, _short(doc))
+    c.setFont("Helvetica", 6.5)
+    c.setFillColor(HexColor("#555555"))
+    c.drawCentredString(qx + qr / 2, 29.5 * mm, "Scan to verify, or type this code")
+
+    c.setFillColor(brand)
+    c.rect(0, 0, W, 14 * mm, stroke=0, fill=1)
+    c.setFillColor(white)
+    c.setFont("Helvetica", 7.5)
+    footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
+                                  "with matching details.")
+    c.drawCentredString(W / 2, 7.5 * mm, footer[:140])
+    _microprint(c, margin, 3 * mm, W - 2 * margin, f"{doc.ministry.slug.upper()} {_ref(doc)}", white)
+
+
+# ---------- QR sticker for registered paper documents ----------
+def _label(c, doc, k):
+    W, H = LABEL_SIZE
+    brand = _color(doc.ministry, k)
+    url = verify_url(doc)
+    c.setStrokeColor(brand)
+    c.setLineWidth(0.6)
+    c.roundRect(0.6 * mm, 0.6 * mm, W - 1.2 * mm, H - 1.2 * mm, 2 * mm, stroke=1, fill=0)
+    qr = 24 * mm
+    draw_qr(c, url, 3 * mm, (H - qr) / 2 + 2 * mm, qr)
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 5.6)
+    c.drawCentredString(3 * mm + qr / 2, 4.2 * mm, _short(doc))
+    tx = 31 * mm
+    y = H - 7 * mm
+    c.setFillColor(brand)
+    y = _wrap(c, doc.ministry.name, "Helvetica-Bold", 6.6, W - tx - 3 * mm, tx, y, 7.6)
+    c.setFillColor(black)
+    y = _wrap(c, doc.doc_type.name, "Helvetica", 6, W - tx - 3 * mm, tx, y - 0.5 * mm, 7)
+    c.setFillColor(HexColor("#555555"))
+    c.setFont("Helvetica", 5)
+    c.drawString(tx, y - 1.5 * mm, f"Registered paper  Ref {_ref(doc)}")
+    c.drawString(tx, y - 5 * mm, f"Security code {check_code(doc)}")
+    c.setFont("Helvetica", 4.6)
+    c.drawString(tx, 4.2 * mm, urlparse(url).netloc[:34])
+    c.drawString(tx, 2.2 * mm, "Scan to verify this document")
+
+
+def build_label_sheet_pdf(docs) -> bytes:
+    """A4 sheets of 3 x 7 stickers (63.5 x 38.1 mm). Print at 100%."""
+    lw, lh = LABEL_SIZE
+    cols, rows = 3, 7
+    gx = 2.54 * mm
+    left = (A4[0] - (cols * lw + (cols - 1) * gx)) / 2
+    top = A4[1] - 15.1 * mm
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4, invariant=1)
+    per = cols * rows
+    for start in range(0, len(docs), per):
+        for j, d in enumerate(docs[start:start + per]):
+            col, row = j % cols, j // cols
+            c.saveState()
+            c.translate(left + col * (lw + gx), top - (row + 1) * lh)
+            _label(c, d, cfg(d.doc_type))
+            c.restoreState()
+        c.showPage()
+    c.setTitle("QR sticker sheet")
+    c.save()
+    return buf.getvalue()
+
+
+# ---------- public API ----------
+def build_pdf(doc, preview=False) -> bytes:
+    k = cfg(doc.doc_type)
+    buf = io.BytesIO()
+    if getattr(doc, "is_legacy", False):
+        c = canvas.Canvas(buf, pagesize=LABEL_SIZE, invariant=1)
+        _label(c, doc, k)
+        if preview:
+            _watermark(c, *LABEL_SIZE)
+        c.showPage()
+    elif doc.doc_type.layout == "letter":
+        c = canvas.Canvas(buf, pagesize=A4, invariant=1)
+        _letter(c, doc, k)
+        if preview:
+            _watermark(c, *A4)
+        c.showPage()
+    else:
+        c = canvas.Canvas(buf, pagesize=CARD_SIZE, invariant=1)
+        for side in (_card_front, _card_back):
+            side(c, doc, k)
+            if preview:
+                _watermark(c, *CARD_SIZE)
+            c.showPage()
+    c.setTitle(f"{doc.doc_type.name} - {doc.holder_name}")
+    c.setAuthor(doc.ministry.name)
+    c.save()
+    return buf.getvalue()
+
+
+def _crop_marks(c, x, y, w, h):
+    c.saveState()
+    c.setStrokeColor(HexColor("#999999"))
+    c.setLineWidth(0.3)
+    m = 2.5 * mm
+    for cx, cy, dx, dy in ((x, y, -1, -1), (x + w, y, 1, -1), (x, y + h, -1, 1), (x + w, y + h, 1, 1)):
+        c.line(cx, cy, cx + dx * m, cy)
+        c.line(cx, cy, cx, cy + dy * m)
+    c.restoreState()
+
+
+def build_sheet_pdf(docs) -> bytes:
+    """A4 sheets, 2 x 5 cards. Each sheet is a front page followed by a back page with the columns
+    mirrored, so printing double-sided (flip on long edge) lines every back up with its front."""
+    cw, ch = CARD_SIZE
+    cols, rows = 2, 5
+    gx, gy = 8 * mm, 4 * mm
+    left = (A4[0] - (cols * cw + (cols - 1) * gx)) / 2
+    top = A4[1] - (A4[1] - (rows * ch + (rows - 1) * gy)) / 2
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4, invariant=1)
+    per = cols * rows
+    for start in range(0, len(docs), per):
+        chunk = docs[start:start + per]
+        for side, label in ((_card_front, "FRONT"), (_card_back, "BACK (mirrored for double-sided printing)")):
+            c.setFont("Helvetica", 6)
+            c.setFillColor(HexColor("#888888"))
+            c.drawString(10 * mm, 6 * mm, f"Sheet {start // per + 1} - {label} - print at 100% (no scaling)")
+            for j, d in enumerate(chunk):
+                col, row = j % cols, j // cols
+                if side is _card_back:
+                    col = cols - 1 - col
+                x = left + col * (cw + gx)
+                y = top - (row + 1) * ch - row * gy
+                _crop_marks(c, x, y, cw, ch)
+                c.saveState()
+                c.translate(x, y)
+                side(c, d, cfg(d.doc_type))
+                c.restoreState()
+            c.showPage()
+    c.setTitle("ID card print sheet")
+    c.save()
+    return buf.getvalue()
+
+
+def attach_pdf(doc):
+    """Render, store the PDF on the document and record its SHA-256."""
+    from .pdfsign import sign_pdf_bytes
+    data = sign_pdf_bytes(build_pdf(doc), doc)  # digital signature; falls back to unsigned on any problem
+    doc.file_hash = hashlib.sha256(data).hexdigest()
+    name = f"{doc.ministry.slug}-{_ref(doc)}.pdf"
+    doc.issued_file.save(name, ContentFile(data), save=False)
+    doc.save(update_fields=["issued_file", "file_hash"])
+    return data

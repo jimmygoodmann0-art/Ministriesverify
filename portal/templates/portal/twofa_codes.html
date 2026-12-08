@@ -1,0 +1,14 @@
+{% extends "portal/base.html" %}
+{% block title %}Recovery codes{% endblock %}
+{% block content %}
+<h1>{% if first %}Two-factor login is on{% else %}New recovery codes{% endif %}</h1>
+<div class="card">
+  <div class="msg warning"><strong>Save these recovery codes now.</strong> They are shown only once. Each works one time if you lose your phone.
+    Keep them somewhere safe and private, not on the same phone.</div>
+  <div style="font-family:monospace;font-size:1.15rem;line-height:2;columns:2;margin:12px 0">
+    {% for c in codes %}{{ c }}<br>{% endfor %}
+  </div>
+  <p class="row"><button class="btn alt" onclick="window.print()">Print</button>
+     <a class="btn" href="{% url 'portal:dashboard' %}">I have saved them, continue</a></p>
+</div>
+{% endblock %}

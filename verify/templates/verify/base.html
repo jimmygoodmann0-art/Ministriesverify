@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ t.site_title }}</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="{{ brand|default:'#0b5d3b' }}">
+{% if brand %}<style>:root{--brand:{{ brand }}}</style>{% endif %}
+<style>
+  body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;color:#1a1a1a;line-height:1.5}
+  :root{--brand:#0b5d3b}
+  .top{display:flex;gap:10px;align-items:center;padding:10px 16px;background:var(--brand);color:#fff;font-size:.9rem}
+  .top a{color:#fff;text-decoration:none}.top .sp{flex:1}.top .on{font-weight:700;text-decoration:underline}
+  .wrap{padding:16px}
+  .card{max-width:440px;margin:20px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.08)}
+  .banner{padding:18px;text-align:center;font-weight:700;font-size:1.25rem;color:#fff}
+  .SUPERSEDED{background:#6b5b95}.VALID{background:#1b8a3a}.EXPIRED{background:#b7791f}.REVOKED,.INVALID{background:#b42318}
+  .body{padding:20px}
+  .logo{display:block;max-height:56px;margin:0 auto 12px}
+  .photo{display:block;width:120px;height:150px;object-fit:cover;border-radius:8px;margin:0 auto 14px}
+  dl{margin:0}dt{font-size:.75rem;color:#667;text-transform:uppercase;margin-top:12px}dd{margin:2px 0 0}
+  .note{font-size:.82rem;color:#667;margin-top:18px;text-align:center}
+  input[type=text],input[type=file],textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid #c9ccd2;border-radius:8px;font-size:1rem}
+  button,.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:12px;margin-top:12px;border:0;border-radius:8px;background:var(--brand);color:#fff;font-size:1rem;text-decoration:none;cursor:pointer}
+  .link{display:block;text-align:center;margin-top:14px;font-size:.88rem;color:var(--brand)}
+  .err{color:#b42318}
+</style>
+</head>
+<body>
+<div class="top">
+  <a href="{% url 'home' %}"><strong>{% if doc %}{{ doc.ministry.name }}{% else %}{{ t.site_title }}{% endif %}</strong></a><span class="sp"></span>
+  <a href="?lang=en" {% if lang == "en" %}class="on"{% endif %}>English</a>
+  <a href="?lang=so" {% if lang == "so" %}class="on"{% endif %}>Af-Soomaali</a>
+</div>
+<div class="wrap">{% block content %}{% endblock %}</div>
+</body>
+</html>

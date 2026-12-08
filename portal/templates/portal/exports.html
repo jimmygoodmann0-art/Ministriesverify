@@ -1,0 +1,23 @@
+{% extends "portal/base.html" %}
+{% block title %}Exports{% endblock %}
+{% block content %}
+<h1>Reports and exports</h1>
+<form method="get" action="{% url 'portal:export_download' %}" class="card">
+  <label>Report</label>
+  <select name="kind">
+    <option value="documents">Issued documents (CSV)</option>
+    <option value="scans">Public scans (CSV)</option>
+    <option value="audit">Staff activity log (CSV)</option>
+    <option value="summary">Summary with totals (PDF)</option>
+  </select>
+  <label>Ministry</label>
+  <select name="ministry">
+    <option value="">All my ministries</option>
+    {% for m in ministries %}<option value="{{ m.pk }}">{{ m.name }}</option>{% endfor %}
+  </select>
+  <label>From date (optional)</label><input type="date" name="from">
+  <label>To date (optional)</label><input type="date" name="to">
+  <p><button class="btn">Download</button></p>
+  <p class="mute">CSV files open in Excel. Up to 50,000 rows per file; narrow the dates for more. Exports contain personal data: store and share them carefully.</p>
+</form>
+{% endblock %}

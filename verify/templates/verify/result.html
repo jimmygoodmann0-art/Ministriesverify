@@ -1,0 +1,28 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card">
+  <div class="banner {{ state }}">{% if state == "VALID" %}&#10003; {% elif state == "INVALID" %}&#10007; {% endif %}{{ banner }}</div>
+  <div class="body">
+  {% if doc %}
+    {% if doc.ministry.logo %}<img class="logo" src="{{ doc.ministry.logo.url }}" alt="">{% endif %}
+    {% if doc.photo %}<img class="photo" src="{{ doc.photo.url }}" alt="">{% endif %}
+    <dl>
+      <dt>{{ t.issued_by }}</dt><dd>{{ doc.ministry.name }}</dd>
+      <dt>{{ t.document }}</dt><dd>{{ doc.doc_type.name }}</dd>
+      <dt>{{ t.holder }}</dt><dd>{{ doc.holder_name }}</dd>
+      <dt>{{ t.issued }}</dt><dd>{{ doc.issued_at|date:"j M Y" }}</dd>
+      <dt>{{ t.security_code }}</dt><dd><strong>{{ security_code }}</strong></dd>
+      <dt>{{ t.expires }}</dt><dd>{% if doc.expires_at %}{{ doc.expires_at|date:"j M Y" }}{% else %}{{ t.no_expiry }}{% endif %}</dd>
+    </dl>
+    {% if doc.is_legacy %}<p class="note">{{ t.legacy_note }}</p>{% endif %}
+    {% if state == "SUPERSEDED" %}<p class="err"><strong>{{ t.superseded_note }}</strong></p>{% endif %}
+    <p class="note">{{ t.check_note }}</p>
+    {% if doc.ministry.contact_info %}<p class="note">{{ t.contact }}: {{ doc.ministry.contact_info }}</p>{% endif %}
+    {% if token %}<a class="link" href="{% url 'report' token %}">{{ t.report_btn }}</a>{% endif %}
+  {% else %}
+    <p>{{ message }}</p>
+    <a class="link" href="{% url 'home' %}">{{ t.back }}</a>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

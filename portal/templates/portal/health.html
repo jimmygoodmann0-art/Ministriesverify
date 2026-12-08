@@ -1,0 +1,19 @@
+{% extends "portal/base.html" %}
+{% block title %}System health{% endblock %}
+{% block content %}
+<h1>System health</h1>
+<div class="card"><h2>Security checklist</h2><table>
+  {% for label, ok, detail in checks %}
+  <tr><td style="width:28px">{% if ok %}<span class="badge VALID">OK</span>{% else %}<span class="badge REVOKED">FIX</span>{% endif %}</td>
+      <td>{{ label }}<br><span class="mute">{{ detail }}</span></td></tr>
+  {% endfor %}
+</table></div>
+<div class="card"><h2>Status</h2><table>
+  {% for label, value in stats %}<tr><td>{{ label }}</td><td>{{ value }}</td></tr>{% endfor %}
+</table></div>
+<div class="card"><h2>Backup</h2>
+  <p class="mute">A full copy of the database (documents, staff, logs, stored files) as a compressed file. Contains personal data and password hashes: store it encrypted and private.</p>
+  <form method="post" action="{% url 'portal:backup_download' %}">{% csrf_token %}<button class="btn">Download backup now</button></form>
+  <p class="mute" style="margin-top:12px">Restore into an empty, migrated database: <code>python manage.py loaddata backup.json.gz</code></p>
+</div>
+{% endblock %}

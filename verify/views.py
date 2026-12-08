@@ -1,0 +1,210 @@
+import hashlib
+import re
+
+from django.http import Http404, HttpResponse, JsonResponse
+from django.templatetags.static import static
+from django.shortcuts import redirect, render
+from django_ratelimit.decorators import ratelimit
+
+from documents.models import Document
+from documents.signing import check_code, make_token, normalize_short, parse_token
+from .i18n import STRINGS, get_lang
+from .models import Report, ScanLog
+
+
+def _page(request, template, ctx=None, status=200):
+    lang = get_lang(request)
+    resp = render(request, template, {"t": STRINGS[lang], "lang": lang, **(ctx or {})}, status=status)
+    if request.GET.get("lang") in STRINGS:
+        resp.set_cookie("lang", lang, max_age=60 * 60 * 24 * 365, samesite="Lax")
+    return resp
+
+
+def _log(request, result, document=None):
+    ScanLog.objects.create(
+        document=document,
+        result=result,
+        ip=request.META.get("REMOTE_ADDR"),
+        user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
+    )
+
+
+def _result(request, state, doc=None, message="", token="", status=200):
+    t = STRINGS[get_lang(request)]
+    return _page(request, "verify/result.html", {
+        "state": state, "doc": doc, "message": message, "token": token,
+        "banner": t[state.lower()],
+        "security_code": check_code(doc) if doc else "",
+        "brand": _brand(doc),
+    }, status=status)
+
+
+def _brand(doc):
+    """The ministry's colour on its own documents' verify page."""
+    color = getattr(getattr(doc, "ministry", None), "primary_color", "") if doc else ""
+    return color if re.fullmatch(r"#[0-9a-fA-F]{6}", color or "") else "#0b5d3b"
+
+
+def home(request):
+    return _page(request, "verify/home.html")
+
+
+@ratelimit(key="ip", rate="30/m", block=True)
+def lookup(request):
+    """Manual entry for when a QR will not scan: accepts a full link or just the code."""
+    raw = request.GET.get("code", "").strip()
+    short = normalize_short(raw)
+    if short:  # the 12-character code printed under the QR
+        doc = Document.objects.filter(short_code=short).exclude(status=Document.Status.DRAFT).first()
+        if doc is None:
+            _log(request, ScanLog.Result.NOT_FOUND)
+            return _page(request, "verify/home.html", {"bad_code": True})
+        return redirect("verify", token=make_token(doc.public_id))
+    token = raw.rsplit("/v/", 1)[-1].split("?")[0].strip().strip("/") if raw else ""
+    if not token or "/" in token:
+        return _page(request, "verify/home.html", {"bad_code": bool(raw)})
+    return redirect("verify", token=token)
+
+
+@ratelimit(key="ip", rate="30/m", block=True)
+def verify(request, token):
+    t = STRINGS[get_lang(request)]
+    public_id = parse_token(token)
+    if public_id is None:
+        _log(request, ScanLog.Result.BAD_SIGNATURE)
+        return _result(request, "INVALID", message=t["invalid_text"], status=404)
+
+    doc = (Document.objects.select_related("ministry", "doc_type")
+           .filter(public_id=public_id).first())
+    if doc is None or doc.effective_status == "NOT_ISSUED":
+        _log(request, ScanLog.Result.NOT_FOUND)
+        return _result(request, "INVALID", message=t["invalid_text"], status=404)
+
+    state = doc.effective_status  # VALID / EXPIRED / REVOKED
+    _log(request, ScanLog.Result[state], doc)
+    return _result(request, state, doc=doc, token=token)
+
+
+@ratelimit(key="ip", rate="10/m", block=True)
+def check_file(request):
+    t = STRINGS[get_lang(request)]
+    if request.method != "POST" or "file" not in request.FILES:
+        return _page(request, "verify/check_file.html")
+    upload = request.FILES["file"]
+    if upload.size > 10 * 1024 * 1024:
+        return _page(request, "verify/check_file.html", {"error": t["too_large"]})
+    h = hashlib.sha256()
+    for chunk in upload.chunks():
+        h.update(chunk)
+    doc = (Document.objects.select_related("ministry", "doc_type")
+           .filter(file_hash=h.hexdigest()).first())
+    if doc is None:
+        _log(request, ScanLog.Result.NOT_FOUND)
+        return _result(request, "INVALID", message=t["file_mismatch"], status=404)
+    state = doc.effective_status
+    _log(request, ScanLog.Result[state], doc)
+    return _result(request, state, doc=doc)
+
+
+@ratelimit(key="ip", rate="5/h", block=True)
+def report(request, token):
+    public_id = parse_token(token)
+    doc = (Document.objects.select_related("ministry", "doc_type")
+           .filter(public_id=public_id, status__in=[Document.Status.ACTIVE, Document.Status.REVOKED, Document.Status.SUPERSEDED]).first()
+           if public_id else None)
+    if doc is None:
+        raise Http404
+    ctx = {"doc": doc, "token": token}
+    if request.method == "POST":
+        reason = request.POST.get("reason", "").strip()[:1000]
+        if reason:
+            Report.objects.create(document=doc, reason=reason, ip=request.META.get("REMOTE_ADDR"),
+                                  contact=request.POST.get("contact", "").strip()[:150])
+            from api.webhooks import emit
+            emit("report.created", doc, {"reason": reason})
+            ctx["sent"] = True
+    return _page(request, "verify/report.html", ctx)
+
+
+# ---------- phone scanner (installable web app) ----------
+def scanner(request):
+    lang = get_lang(request)
+    keys = ["valid", "expired", "revoked", "superseded", "invalid", "issued_by", "document", "holder", "expires",
+            "no_expiry", "security_code", "scan_next", "scan_checking", "scan_nocam", "scan_offline", "legacy_note",
+            "superseded_note", "invalid_text", "scan_history", "scan_clear", "home_find"]
+    t = STRINGS[lang]
+    return _page(request, "verify/scan.html", {"ui": {k: t[k] for k in keys}})
+
+
+def _doc_from_scan(raw):
+    """QR text (full link) or the typed short code -> Document or None. Signature is checked before any lookup."""
+    raw = (raw or "").strip()
+    if "/v/" in raw:
+        token = raw.rsplit("/v/", 1)[-1].split("?")[0].split("#")[0].strip("/")
+        public_id = parse_token(token)
+        if public_id is None:
+            return None, ScanLog.Result.BAD_SIGNATURE
+        doc = Document.objects.select_related("ministry", "doc_type").filter(public_id=public_id).first()
+    else:
+        short = normalize_short(raw)
+        doc = (Document.objects.select_related("ministry", "doc_type").filter(short_code=short).first()
+               if short else None)
+    if doc is None or doc.effective_status == "NOT_ISSUED":
+        return None, ScanLog.Result.NOT_FOUND
+    return doc, None
+
+
+@ratelimit(key="ip", rate="60/m", block=True)
+def scan_check(request):
+    t = STRINGS[get_lang(request)]
+    doc, failure = _doc_from_scan(request.GET.get("code", ""))
+    if doc is None:
+        _log(request, failure)
+        return JsonResponse({"state": "INVALID", "label": t["invalid"], "message": t["invalid_text"]}, status=404)
+    state = doc.effective_status
+    _log(request, ScanLog.Result[state], doc)
+    return JsonResponse({
+        "state": state, "label": t[state.lower()], "ministry": doc.ministry.name, "document": doc.doc_type.name,
+        "holder": doc.holder_name, "issued": doc.issued_at.strftime("%d %b %Y") if doc.issued_at else "",
+        "expires": doc.expires_at.strftime("%d %b %Y") if doc.expires_at else "",
+        "security_code": check_code(doc), "legacy": doc.is_legacy,
+        "photo": doc.photo.url if doc.photo else "", "brand": _brand(doc),
+    })
+
+
+def manifest(request):
+    return JsonResponse({
+        "name": "Document Verification Scanner", "short_name": "Verify", "start_url": "/scan/", "scope": "/",
+        "display": "standalone", "background_color": "#ffffff", "theme_color": "#0b5d3b",
+        "icons": [{"src": static("verify/icon-192.png"), "sizes": "192x192", "type": "image/png"},
+                  {"src": static("verify/icon-512.png"), "sizes": "512x512", "type": "image/png"}],
+    }, content_type="application/manifest+json")
+
+
+def service_worker(request):
+    js = """const CACHE = 'verify-shell-v1';
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.add('/scan/'))); });
+self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method === 'GET' && u.pathname === '/scan/') {
+    e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; })
+                  .catch(() => caches.match(e.request)));
+  }
+});
+"""
+    resp = HttpResponse(js, content_type="application/javascript")
+    resp["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+def signing_certificate(request):
+    """Public certificate that signs issued PDFs, so verifiers can choose to trust it."""
+    from documents.pdfsign import public_certificate_pem
+    try:
+        pem = public_certificate_pem()
+    except Exception:
+        raise Http404
+    resp = HttpResponse(pem, content_type="application/x-pem-file")
+    resp["Content-Disposition"] = 'attachment; filename="document-signing-certificate.pem"'
+    return resp

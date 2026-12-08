@@ -1,0 +1,16 @@
+{% extends "portal/base.html" %}
+{% block title %}Verification code{% endblock %}
+{% block content %}
+<div class="card" style="max-width:380px;margin:40px auto">
+  <h1>Enter your code</h1>
+  <p class="mute">Open your authenticator app and type the 6-digit code for this account.</p>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" autofocus required placeholder="123456">
+    <p class="mute">Lost your phone? Enter one of your recovery codes instead.</p>
+    {% if error %}<p class="errorlist">{{ error }}</p>{% endif %}
+    <p><button class="btn" style="width:100%">Continue</button></p>
+  </form>
+  <form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<button class="btn alt" style="width:100%">Cancel and sign out</button></form>
+</div>
+{% endblock %}

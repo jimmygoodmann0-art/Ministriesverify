@@ -1,0 +1,19 @@
+{% extends "portal/base.html" %}
+{% block title %}{% if editing %}Edit{% else %}New{% endif %} {{ doc_type.name }}{% endblock %}
+{% block content %}
+<h1>{% if editing %}Edit draft:{% else %}New{% endif %} {{ doc_type.name }}</h1>
+<p class="mute">{{ doc_type.ministry.name }}</p>
+<form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for f in form %}
+    <label for="{{ f.id_for_label }}">{{ f.label }}{% if not f.field.required and f.widget_type != 'checkbox' %} (optional){% endif %}</label>
+    {{ f }}{{ f.errors }}
+  {% endfor %}
+  {% if editing and doc.photo %}<p class="mute">A photo is already saved. Upload a new one only to replace it.</p>{% endif %}
+  <p class="row">
+    <button class="btn">{% if editing %}Save changes{% else %}Save as draft{% endif %}</button>
+    <a class="btn alt" href="{% url 'portal:doc_list' %}">Cancel</a>
+  </p>
+  <p class="mute">A different person with the approver role must approve this before it is issued.</p>
+</form>
+{% endblock %}

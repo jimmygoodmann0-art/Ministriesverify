@@ -1,0 +1,14 @@
+{% extends "portal/base.html" %}
+{% block title %}New document{% endblock %}
+{% block content %}
+<h1>What do you want to issue?</h1>
+<div class="card">
+  {% for t in types %}
+    <p><a class="btn alt" href="{% url 'portal:doc_new_type' t.pk %}">{{ t.name }}</a>
+       <span class="mute">{{ t.ministry.name }}</span>
+       <a href="{% url 'portal:doc_import' t.pk %}" class="mute">Bulk import (CSV)</a></p>
+  {% empty %}
+    <p class="mute">You do not have permission to issue documents. Ask your ministry admin for the issuer role.</p>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card"><div class="body">
+  <h1 style="font-size:1.3rem;margin-top:0">{{ t.report_title }}</h1>
+  <p><strong>{{ doc.doc_type.name }}</strong>, {{ doc.ministry.name }}</p>
+  {% if sent %}
+    <p>{{ t.report_thanks }}</p>
+    <a class="link" href="{% url 'verify' token %}">{{ t.back }}</a>
+  {% else %}
+    <form method="post">{% csrf_token %}
+      <label>{{ t.report_reason }}</label>
+      <textarea name="reason" rows="4" maxlength="1000" required></textarea>
+      <label style="display:block;margin-top:10px">{{ t.report_contact }}</label>
+      <input type="text" name="contact" maxlength="150">
+      <button>{{ t.report_send }}</button>
+    </form>
+  {% endif %}
+</div></div>
+{% endblock %}

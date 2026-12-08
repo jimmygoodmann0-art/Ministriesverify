@@ -1,0 +1,38 @@
+{% extends "portal/base.html" %}
+{% block title %}Two-factor login{% endblock %}
+{% block content %}
+<h1>Two-factor login</h1>
+{% if enabled %}
+<div class="card">
+  <p><span class="badge VALID">ON</span> You need your authenticator app every time you sign in.</p>
+  <p>Recovery codes left: <strong>{{ codes_left }}</strong></p>
+  <form method="post" action="{% url 'portal:twofa_codes' %}">{% csrf_token %}
+    <button class="btn alt" onclick="return confirm('Make new recovery codes? The old ones stop working.')">Make new recovery codes</button></form>
+  {% if required %}
+    <p class="mute">This is required for your account type, so it cannot be turned off. Lost your phone? Ask a super admin to reset it.</p>
+  {% else %}
+    <form method="post" action="{% url 'portal:twofa_disable' %}">{% csrf_token %}
+      <label>Enter a current code to turn it off</label>
+      <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+      <p><button class="btn danger">Turn off</button></p>
+    </form>
+  {% endif %}
+</div>
+{% else %}
+<div class="card">
+  {% if required %}<div class="msg warning">Your account type must use two-factor login before continuing.</div>{% endif %}
+  <h2>1. Install an authenticator app</h2>
+  <p class="mute">Google Authenticator, Microsoft Authenticator, Authy or FreeOTP.</p>
+  <h2>2. Add this account</h2>
+  <div style="max-width:220px;margin:8px auto;background:#fff">{{ svg|safe }}</div>
+  <p class="mute">On the same phone, or if scanning is not possible, choose "enter a setup key" and type:</p>
+  <code class="link">{{ secret }}</code>
+  <h2 style="margin-top:16px">3. Enter the 6-digit code</h2>
+  <form method="post">{% csrf_token %}
+    <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required placeholder="123456">
+    {% if error %}<p class="errorlist">{{ error }}</p>{% endif %}
+    <p><button class="btn">Turn on two-factor login</button></p>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

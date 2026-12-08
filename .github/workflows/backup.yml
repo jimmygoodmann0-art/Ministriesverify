@@ -1,0 +1,26 @@
+# Daily database backup, kept as a private artifact for 30 days.
+# One-time setup: in the GitHub repo go to Settings > Secrets and variables > Actions and add
+#   BACKUP_URL   = https://YOUR-SERVICE.onrender.com/portal/backup/cron/
+#   BACKUP_TOKEN = the same value as the BACKUP_TOKEN environment variable on Render
+# IMPORTANT: the repository MUST be private. Backups contain personal data.
+name: Daily backup
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download backup
+        run: |
+          curl -fsS --retry 4 --retry-delay 20 --max-time 180 \
+            -H "Authorization: Bearer ${{ secrets.BACKUP_TOKEN }}" \
+            "${{ secrets.BACKUP_URL }}" -o "backup-$(date +%F).json.gz"
+          test -s backup-*.json.gz
+          gzip -t backup-*.json.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: database-backup
+          path: backup-*.json.gz
+          retention-days: 30

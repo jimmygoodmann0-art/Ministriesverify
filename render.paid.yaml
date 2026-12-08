@@ -1,0 +1,37 @@
+# PAID variant (persistent disk + managed Postgres). Rename to render.yaml to use it. Confirm plan names in the dashboard.
+databases:
+  - name: puntland-verify-db
+    plan: basic-256mb        # a paid plan: Render's free Postgres is deleted after 30 days
+    databaseName: puntland_verify
+
+services:
+  - type: web
+    name: puntland-verify
+    runtime: docker
+    plan: starter            # persistent disks require a paid web plan
+    healthCheckPath: /healthz
+    disk:
+      name: media
+      mountPath: /var/data   # holds issued PDFs, photos and logos. Without it they vanish on every deploy.
+      sizeGB: 5
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: puntland-verify-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: VERIFY_SIGNING_KEY
+        sync: false          # you set it. Make it 40+ random characters and store a copy offline. Losing it breaks every printed QR.
+      - key: VERIFY_BASE_URL
+        sync: false          # e.g. https://verify.yourdomain.gov (or your onrender.com URL while testing)
+      - key: MEDIA_ROOT
+        value: /var/data/media
+      - key: DEBUG
+        value: "0"
+      - key: ALLOW_AUTO_MIGRATIONS
+        value: "0"
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false

@@ -1,0 +1,25 @@
+{% extends "portal/base.html" %}
+{% block title %}Public reports{% endblock %}
+{% block content %}
+<h1>Public reports</h1>
+<p>
+  <a class="btn {% if show_all %}alt{% endif %}" href="?">Open</a>
+  <a class="btn {% if not show_all %}alt{% endif %}" href="?show=all">All</a>
+</p>
+{% for r in reports %}
+<div class="card">
+  <div class="row"><strong><a href="{% url 'portal:doc_detail' r.document_id %}">{{ r.document.holder_name }}</a></strong>
+    <span class="mute">{{ r.document.doc_type.name }}, {{ r.document.ministry.name }}</span>
+    <span class="badge {{ r.document.effective_status }}">{{ r.document.effective_status }}</span></div>
+  <p>{{ r.reason }}</p>
+  <p class="mute">{{ r.created_at|date:"j M Y H:i" }}{% if r.contact %}, contact: {{ r.contact }}{% endif %}</p>
+  {% if r.status == "open" %}
+    {% if r.document.ministry_id in admin_ids or user.is_superuser %}
+    <form method="post" action="{% url 'portal:report_close' r.pk %}">{% csrf_token %}<button class="btn alt">Mark as reviewed</button></form>
+    {% else %}<span class="mute">A ministry admin must review this.</span>{% endif %}
+  {% else %}
+    <span class="mute">Reviewed by {{ r.handled_by.get_username|default:"-" }}, {{ r.handled_at|date:"j M Y" }}</span>
+  {% endif %}
+</div>
+{% empty %}<div class="card mute">No reports.</div>{% endfor %}
+{% endblock %}

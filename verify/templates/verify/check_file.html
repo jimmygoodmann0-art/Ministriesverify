@@ -1,0 +1,12 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card"><div class="body">
+  <h1 style="font-size:1.3rem;margin-top:0">{{ t.check_title }}</h1>
+  <p>{{ t.check_intro }}</p>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}
+    <input type="file" name="file" accept="application/pdf" required>
+    <button type="submit">{{ t.check_btn }}</button>
+  </form>
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+</div></div>
+{% endblock %}

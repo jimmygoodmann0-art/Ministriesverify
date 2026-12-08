@@ -1,0 +1,36 @@
+# Render FREE tier blueprint.
+#  - Web service: free plan (sleeps after ~15 min idle; first request then takes up to ~1 minute).
+#  - Database: NOT created here. Render's free Postgres is deleted after 30 days, so use an external free
+#    Postgres (e.g. Neon) and paste its connection string as DATABASE_URL.
+#  - Files (photos, logos, issued PDFs) are stored inside that database, because the free filesystem is wiped on every deploy.
+services:
+  - type: web
+    name: puntland-verify
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false          # from Neon/Supabase, e.g. postgresql://user:pass@host/db?sslmode=require
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: VERIFY_SIGNING_KEY
+        sync: false          # 40+ random characters; keep an offline copy. Losing or changing it breaks every printed QR.
+      - key: VERIFY_BASE_URL
+        sync: false          # e.g. https://puntland-verify.onrender.com
+      - key: FILE_STORAGE
+        value: database
+      - key: DEBUG
+        value: "0"
+      - key: ALLOW_AUTO_MIGRATIONS
+        value: "1"
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: SEED_DEMO
+        value: "1"           # loads sample ministries, staff and documents on start (safe to repeat). Remove for real use.
+      - key: DEMO_PASSWORD
+        sync: false          # password for the demo staff accounts
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false

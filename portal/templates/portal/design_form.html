@@ -1,0 +1,24 @@
+{% extends "portal/base.html" %}
+{% block title %}Design: {{ doc_type.name }}{% endblock %}
+{% block content %}
+<h1>Design: {{ doc_type.name }}</h1>
+<p class="mute">{{ doc_type.ministry.name }} · {% if doc_type.layout == "card" %}ID card{% else %}A4 letter{% endif %}.
+   Changes apply to documents issued from now on. Already issued PDFs stay exactly as printed.</p>
+<form method="post" class="card">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for f in form %}
+    {% if f.widget_type == "checkbox" %}
+      <p style="margin:14px 0 0">{{ f }} <label style="display:inline">{{ f.label }}</label>{{ f.errors }}</p>
+    {% else %}
+      <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+      {% if f.help_text %}<span class="mute">{{ f.help_text }}</span>{% endif %}{{ f.errors }}
+    {% endif %}
+  {% endfor %}
+  <p class="row" style="margin-top:18px">
+    <button class="btn" name="action" value="save">Save</button>
+    <button class="btn alt" name="action" value="preview">Save and preview PDF</button>
+    <a class="btn alt" href="{% url 'portal:design_list' %}">Back</a>
+  </p>
+  <p class="mute">The preview shows sample data with a SAMPLE watermark. Its QR is not a real document.</p>
+</form>
+{% endblock %}

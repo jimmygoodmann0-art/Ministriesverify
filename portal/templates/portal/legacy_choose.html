@@ -1,0 +1,11 @@
+{% extends "portal/base.html" %}
+{% block title %}Register existing paper{% endblock %}
+{% block content %}
+<h1>Register an existing paper document</h1>
+<p class="mute">For documents the ministry issued before this system. The paper keeps its original dates and gets a QR sticker to stick on it.</p>
+<div class="card">
+  {% for t in types %}
+    <p><a class="btn alt" href="{% url 'portal:legacy_new_type' t.pk %}">{{ t.name }}</a> <span class="mute">{{ t.ministry.name }}</span></p>
+  {% empty %}<p class="mute">You do not have permission to issue documents.</p>{% endfor %}
+</div>
+{% endblock %}

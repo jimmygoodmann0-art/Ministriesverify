@@ -1,0 +1,38 @@
+{% extends "portal/base.html" %}
+{% block title %}Bulk import{% endblock %}
+{% block content %}
+<h1>Bulk import: {{ doc_type.name }}</h1>
+<p class="mute">{{ doc_type.ministry.name }}</p>
+
+<div class="card">
+  <h2>1. Get the template</h2>
+  <p><a class="btn alt" href="{% url 'portal:import_template' doc_type.pk %}">CSV template (new documents)</a>
+     <a class="btn alt" href="{% url 'portal:import_template' doc_type.pk %}?legacy=1">CSV template (existing papers)</a></p>
+  <p class="mute">Columns: {% for c in columns %}<code>{{ c }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.
+     Dates as YYYY-MM-DD. <code>external_ref</code> is optional but prevents duplicates if you upload a file twice.
+     Maximum 500 rows. In Excel use Save As, CSV UTF-8.</p>
+</div>
+
+<form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+  <h2>2. Upload and check</h2>
+  <p><label style="display:inline"><input type="checkbox" name="legacy" value="1"> These are existing paper documents</label><br>
+     <span class="mute">Adds the columns <code>issue_date</code> and optional <code>expiry_date</code> (YYYY-MM-DD, kept as printed on the paper). Use the second template below.</span></p>
+  <input type="file" name="file" accept=".csv,text/csv" required>
+  <p class="row">
+    <button class="btn alt" name="action" value="check">Check file only</button>
+    <button class="btn" name="action" value="import">Check and import as drafts</button>
+  </p>
+  <p class="mute">Nothing is created unless every row is valid. Imported documents are drafts and still need approval.</p>
+</form>
+
+{% if error %}<div class="msg error">{{ error }}</div>{% endif %}
+{% if checked %}<div class="msg success">All {{ checked }} rows are valid. Choose "Check and import" to create them.</div>{% endif %}
+{% if errors %}
+<div class="card"><h2>{{ error_count }} of {{ row_count }} rows have problems. Nothing was imported.</h2>
+  <div class="scroll"><table>
+    <tr><th>Line</th><th>Problem</th></tr>
+    {% for line, text in errors %}<tr><td>{{ line }}</td><td>{{ text }}</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endif %}
+{% endblock %}

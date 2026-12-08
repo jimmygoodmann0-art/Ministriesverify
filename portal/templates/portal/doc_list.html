@@ -1,0 +1,44 @@
+{% extends "portal/base.html" %}
+{% block title %}Documents{% endblock %}
+{% block content %}
+<h1>Documents</h1>
+<form method="get" class="card">
+  <div class="row">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search by holder name" style="flex:1;min-width:160px">
+    <select name="status" style="width:auto">
+      <option value="">All statuses</option>
+      <option value="draft" {% if status == "draft" %}selected{% endif %}>Awaiting approval</option>
+      <option value="active" {% if status == "active" %}selected{% endif %}>Valid</option>
+      <option value="expired" {% if status == "expired" %}selected{% endif %}>Expired</option>
+      <option value="revoked" {% if status == "revoked" %}selected{% endif %}>Revoked</option>
+      <option value="superseded" {% if status == "superseded" %}selected{% endif %}>Replaced</option>
+    </select>
+    <button class="btn">Filter</button>
+  </div>
+</form>
+<form method="post" action="{% url 'portal:doc_bulk' %}">{% csrf_token %}
+<div class="card scroll"><table>
+  <tr><th></th><th>Holder</th><th>Type</th><th>Ministry</th><th>Status</th><th>Expires</th></tr>
+  {% for d in page %}
+  <tr>
+    <td><input type="checkbox" name="ids" value="{{ d.pk }}"></td>
+    <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
+    <td>{{ d.doc_type.name }}</td><td>{{ d.ministry.name }}</td>
+    <td><span class="badge {{ d.effective_status }}">{{ d.effective_status }}</span></td>
+    <td>{{ d.expires_at|date:"j M Y"|default:"-" }}</td>
+  </tr>
+  {% empty %}<tr><td colspan="6" class="mute">No documents found.</td></tr>{% endfor %}
+</table></div>
+<div class="row" style="margin-bottom:12px">
+  <button class="btn" name="action" value="approve" onclick="return confirm('Approve and issue all selected drafts?')">Approve selected</button>
+  <button class="btn alt" name="action" value="download">Download selected (zip)</button>
+  <button class="btn alt" name="action" value="sheet">Print card sheet (A4)</button>
+  <button class="btn alt" name="action" value="labels">Print QR stickers (A4)</button>
+</div>
+</form>
+<div class="row">
+  {% if page.has_previous %}<a class="btn alt" href="?{{ qs }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+  <span class="mute">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn alt" href="?{{ qs }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+</div>
+{% endblock %}

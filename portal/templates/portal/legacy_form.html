@@ -1,0 +1,18 @@
+{% extends "portal/base.html" %}
+{% block title %}Register: {{ doc_type.name }}{% endblock %}
+{% block content %}
+<h1>Register existing: {{ doc_type.name }}</h1>
+<p class="mute">{{ doc_type.ministry.name }}. Enter the details exactly as printed on the paper.</p>
+<form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for f in form %}
+    {% if f.widget_type == "checkbox" %}
+      <p style="margin:14px 0 0">{{ f }} <label style="display:inline">{{ f.label }}</label>{{ f.errors }}</p>
+    {% else %}
+      <label for="{{ f.id_for_label }}">{{ f.label }}{% if not f.field.required %} (optional){% endif %}</label>{{ f }}
+      {% if f.help_text %}<span class="mute">{{ f.help_text }}</span>{% endif %}{{ f.errors }}
+    {% endif %}
+  {% endfor %}
+  <p class="row" style="margin-top:16px"><button class="btn">Save</button><a class="btn alt" href="{% url 'portal:legacy_new' %}">Cancel</a></p>
+</form>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "portal/base.html" %}
+{% block title %}Scan analytics{% endblock %}
+{% block content %}
+<h1>Scan analytics <span class="mute">last 30 days</span></h1>
+<div class="grid">
+  <div class="stat"><b>{{ total }}</b><span>Public scans</span></div>
+  {% if forged is not None %}<div class="stat"><b>{{ forged }}</b><span>Forged / unknown codes</span></div>{% endif %}
+</div>
+
+{% if suspicious %}
+<div class="card" style="border-left:4px solid #b42318"><h2>High activity in the last 24 hours</h2>
+  <p class="mute">Scanned from 10 or more different devices. A genuine card is rarely checked by so many people, so this can mean a copied QR.</p>
+  <div class="scroll"><table>
+  {% for s in suspicious %}
+    <tr><td><a href="{% url 'portal:doc_detail' s.document_id %}">{{ s.document__holder_name }}</a></td>
+        <td>{{ s.document__doc_type__name }}</td><td>{{ s.ips }} devices, {{ s.n }} scans</td></tr>
+  {% endfor %}
+  </table></div>
+</div>
+{% endif %}
+
+<div class="card"><h2>Scans per day</h2>
+  {% for d, n, pct in per_day %}
+  <div style="display:flex;align-items:center;gap:8px;font-size:.78rem">
+    <span style="width:52px" class="mute">{{ d|date:"j M" }}</span>
+    <div style="flex:1;background:#eef0f2;border-radius:4px;height:10px"><div style="width:{{ pct }}%;background:var(--brand);height:10px;border-radius:4px"></div></div>
+    <span style="width:30px;text-align:right">{{ n }}</span>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card"><h2>Results</h2><table>
+  {% for r in by_result %}<tr><td>{{ r.result }}</td><td>{{ r.n }}</td></tr>{% empty %}<tr><td class="mute">No scans yet.</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h2>By ministry</h2><table>
+  {% for m in by_ministry %}<tr><td>{{ m.document__ministry__name }}</td><td>{{ m.n }}</td></tr>{% empty %}<tr><td class="mute">No scans yet.</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h2>Most scanned documents</h2><div class="scroll"><table>
+  {% for d in top %}
+  <tr><td><a href="{% url 'portal:doc_detail' d.document_id %}">{{ d.document__holder_name }}</a></td><td>{{ d.document__doc_type__name }}</td><td>{{ d.n }}</td></tr>
+  {% empty %}<tr><td class="mute">No scans yet.</td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}
