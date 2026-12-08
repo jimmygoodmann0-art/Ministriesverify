@@ -6,11 +6,11 @@
 <meta name="robots" content="noindex">
 <title>{{ t.site_title }}</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="{{ brand|default:'#0b5d3b' }}">
+<meta name="theme-color" content="{{ brand|default:'#14532D' }}">
 {% if brand %}<style>:root{--brand:{{ brand }}}</style>{% endif %}
 <style>
   body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;color:#1a1a1a;line-height:1.5}
-  :root{--brand:#0b5d3b}
+  :root{--brand:#14532D}
   .top{display:flex;gap:10px;align-items:center;padding:10px 16px;background:var(--brand);color:#fff;font-size:.9rem}
   .top a{color:#fff;text-decoration:none}.top .sp{flex:1}.top .on{font-weight:700;text-decoration:underline}
   .wrap{padding:16px}
@@ -26,9 +26,28 @@
   button,.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:12px;margin-top:12px;border:0;border-radius:8px;background:var(--brand);color:#fff;font-size:1rem;text-decoration:none;cursor:pointer}
   .link{display:block;text-align:center;margin-top:14px;font-size:.88rem;color:var(--brand)}
   .err{color:#b42318}
+  body{font-family:"Public Sans","Inter",system-ui,-apple-system,sans-serif;background:#F1F5F9;color:#0F172A;font-variant-numeric:tabular-nums}
+  .utility{background:#0A2218;color:#fff;font-size:12px;padding:6px 16px;display:flex;gap:8px;align-items:center}
+  .card{border:1px solid #CBD5E1;border-radius:6px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  input[type=text],input[type=file],textarea,button,.btn,.photo{border-radius:4px}
+  button,.btn{font-weight:600}
+  .top{border-bottom:3px solid #FBBF24;padding:12px 24px}
+  .top a.on{text-decoration-color:#FBBF24;text-underline-offset:5px}
+  .wrap{padding:24px 16px}
+  .card{max-width:520px;border-top:4px solid var(--brand)}
+  .body{padding:28px}
+  .body h1,.body h2{margin-top:0;line-height:1.25}
+  input[type=text],input[type=file],textarea{border:1px solid #64748B}
+  button,.btn{border:1px solid #0A2E18}
+  button:hover,.btn:hover{filter:brightness(.85)}
+  a.btn[href*="scan"]{background:#fff;color:var(--brand);border-color:var(--brand)}
+  .link{color:#0F172A;font-weight:600}.link:hover{color:var(--brand)}
+  :focus-visible{outline:3px solid #FBBF24;outline-offset:1px}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 </head>
 <body>
+<div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" fill="#D97706" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> Official Government Document Verification &amp; Registry Portal</div>
 <div class="top">
   <a href="{% url 'home' %}"><strong>{% if doc %}{{ doc.ministry.name }}{% else %}{{ t.site_title }}{% endif %}</strong></a><span class="sp"></span>
   <a href="?lang=en" {% if lang == "en" %}class="on"{% endif %}>English</a>

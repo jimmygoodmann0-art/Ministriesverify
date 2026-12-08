@@ -5,59 +5,82 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{% block title %}Document Portal{% endblock %}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <style>
-  :root{--brand:#0b5d3b;--bg:#f4f5f7;--line:#e2e4e8;--mute:#667}
-  *{box-sizing:border-box}
-  body{font-family:system-ui,sans-serif;background:var(--bg);margin:0;color:#1a1a1a;line-height:1.45}
-  nav{background:var(--brand);color:#fff;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 16px}
-  nav a{color:#fff;text-decoration:none;opacity:.9;padding:4px 0}
-  nav a:hover{opacity:1;text-decoration:underline}
-  nav .sp{flex:1}
-  nav form{display:inline;margin:0}
-  nav button{background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer}
-  main{max-width:900px;margin:0 auto;padding:16px}
-  .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
-  h1{font-size:1.4rem;margin:8px 0 14px}h2{font-size:1.05rem;margin:0 0 10px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
-  .stat{background:#fff;border-radius:12px;padding:14px;text-align:center;box-shadow:0 1px 6px rgba(0,0,0,.06)}
-  .stat b{display:block;font-size:1.7rem}.stat span{color:var(--mute);font-size:.8rem}
-  table{width:100%;border-collapse:collapse;font-size:.92rem}
-  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{font-size:.75rem;text-transform:uppercase;color:var(--mute)}
-  .scroll{overflow-x:auto}
-  .badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.75rem;font-weight:600;color:#fff}
-  .SUPERSEDED{background:#6b5b95}.VALID{background:#1b8a3a}.EXPIRED{background:#b7791f}.REVOKED{background:#b42318}.NOT_ISSUED{background:#667}
-  .btn{display:inline-block;padding:9px 16px;border-radius:8px;border:0;background:var(--brand);color:#fff;text-decoration:none;font-size:.95rem;cursor:pointer}
-  .btn.alt{background:#fff;color:var(--brand);border:1px solid var(--brand)}
-  .btn.danger{background:#b42318}
-  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  label{display:block;font-weight:600;font-size:.85rem;margin:12px 0 4px}
-  input[type=text],input[type=password],input[type=number],input[type=date],input[type=search],select,textarea{width:100%;padding:10px;border:1px solid #c9ccd2;border-radius:8px;font-size:1rem}
-  .errorlist{color:#b42318;list-style:none;padding:0;margin:4px 0}
-  .msg{padding:10px 14px;border-radius:8px;margin-bottom:10px}
-  .msg.success{background:#e3f4e8;color:#14532d}.msg.error{background:#fde8e6;color:#7a1710}.msg.warning{background:#fff4d6}
-  .mute{color:var(--mute);font-size:.85rem}
-  dl{display:grid;grid-template-columns:140px 1fr;gap:6px 10px;margin:0}dt{color:var(--mute);font-size:.85rem}dd{margin:0}
-  .photo{width:110px;height:140px;object-fit:cover;border-radius:8px;float:right;margin-left:12px}
-  code.link{display:block;word-break:break-all;background:#f0f1f3;padding:8px;border-radius:6px;font-size:.8rem}
-  @media(max-width:520px){dl{grid-template-columns:1fr}dt{margin-top:6px}}
+:root{--brand:#14532D;--dark:#0A2E18;--ink:#0F172A;--mute:#475569;--line:#CBD5E1}
+*{box-sizing:border-box}
+body{font-family:"Public Sans","Inter",system-ui,-apple-system,sans-serif;background:#F1F5F9;margin:0;color:var(--ink);line-height:1.5}
+a{color:var(--ink);font-weight:600;text-decoration:none}a:hover{color:var(--brand);text-decoration:underline}
+p a,.msg a,.mute a{text-decoration:underline}
+:focus-visible{outline:3px solid #FBBF24;outline-offset:1px}
+.utility{background:#0A2218;color:#fff;font-size:12px;padding:6px 24px;display:flex;gap:8px;align-items:center}
+nav{background:var(--brand);display:flex;flex-wrap:wrap;align-items:stretch;gap:0 4px;padding:0 24px;font-size:14px}
+@media(min-width:1100px){nav{flex-wrap:nowrap;white-space:nowrap}}
+nav a,nav summary,nav strong{color:#fff;display:flex;align-items:center;padding:12px 9px 9px;border-bottom:3px solid transparent;font-weight:400;cursor:pointer}
+nav a:hover{color:#fff}nav strong{font-weight:700;margin-right:10px}
+nav a.on,nav summary.on{border-bottom-color:#FBBF24;font-weight:700}
+nav .sp{flex:1}nav form{display:flex;align-items:center;margin:0 0 0 8px}
+nav button{background:none;border:1px solid #ffffff80;color:#fff;border-radius:4px;padding:5px 10px;font:inherit;cursor:pointer}
+nav details{position:relative;display:flex}nav summary{height:100%;gap:4px;list-style:none}nav summary::after{content:"\25BE"}
+nav .menu{position:absolute;right:0;top:100%;z-index:5;background:#fff;border:1px solid var(--line);border-radius:4px;min-width:150px}
+nav .menu a,nav .menu a:hover{color:var(--ink);border:0;padding:9px 14px}nav .menu a.on{font-weight:700;background:#F1F5F9}
+main{max-width:1120px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.6rem;margin:0 0 16px}h2{font-size:1.05rem;margin:0 0 12px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.head h1{margin:0}
+.card,.stat{background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px rgba(15,23,42,.04);padding:16px}
+.card{margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+.stat{border-top:4px solid var(--brand);display:flex;flex-direction:column-reverse;justify-content:flex-end}
+.stat b{font-size:32px;line-height:1.2}
+.stat span{color:var(--mute);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.stat.amber{border-top-color:#D97706}.stat.green{border-top-color:#15803D}.stat.blue{border-top-color:#0284C7}.stat.red{border-top-color:#B91C1C}
+table,dd,.stat b,code{font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #E2E8F0;vertical-align:middle}
+th{background:#F8FAFC;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+tr:hover td{background:#F8FAFC}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;border:1px solid var(--line);background:#F1F5F9;color:var(--mute);font-size:11px;font-weight:700;white-space:nowrap}
+.badge.VALID{background:#DCFCE7;color:#166534;border-color:#86EFAC}
+.badge.NOT_ISSUED,.badge.EXPIRED{background:#FEF3C7;color:#92400E;border-color:#FCD34D}
+.badge.REVOKED{background:#FEE2E2;color:#991B1B;border-color:#FCA5A5}
+.btn{display:inline-block;padding:8px 16px;border:1px solid var(--dark);border-radius:4px;background:var(--brand);color:#fff;font:600 14px "Public Sans","Inter",system-ui,-apple-system,sans-serif;cursor:pointer;transition:background .15s}
+.btn:hover{background:var(--dark);color:#fff;text-decoration:none}
+.btn.alt{background:#fff;color:var(--brand);border-color:var(--line)}.btn.alt:hover{background:#F1F5F9;color:var(--dark)}
+.btn.danger{background:#B91C1C;border-color:#991B1B}.btn.small{padding:4px 10px;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input[type=text],input[type=password],input[type=number],input[type=date],input[type=search],select,textarea{width:100%;padding:9px;border:1px solid #64748B;border-radius:4px;font:inherit}
+.errorlist{color:#991B1B;list-style:none;padding:0;margin:4px 0}
+.msg{padding:10px 14px;border:1px solid var(--line);border-left-width:4px;border-radius:4px;background:#fff;margin-bottom:12px}
+.msg.success{border-color:#15803D}.msg.error{border-color:#B91C1C}.msg.warning{border-color:#D97706}
+.mute{color:var(--mute);font-size:13px}
+dl{display:grid;grid-template-columns:160px 1fr;gap:6px 12px;margin:0}dt{color:var(--mute);font-size:13px}dd{margin:0}
+.photo{width:110px;height:140px;object-fit:cover;border-radius:4px;float:right;margin-left:12px}
+code.link{display:block;word-break:break-all;background:#F1F5F9;padding:8px;border-radius:4px;font-size:13px}
+@media(max-width:520px){dl{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
+<div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" fill="#D97706" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> Official Government Document Verification &amp; Registry Portal</div>
 {% if user.is_authenticated %}
 <nav>
   <strong>Document Portal</strong>
-  <a href="{% url 'portal:dashboard' %}">Dashboard</a>
-  <a href="{% url 'portal:doc_list' %}">Documents</a>
-  <a href="{% url 'portal:doc_new' %}">+ New</a>
-  <a href="{% url 'portal:legacy_new' %}">Register old paper</a>
-  <a href="{% url 'portal:analytics' %}">Analytics</a>
-  <a href="{% url 'portal:reports' %}">Reports</a>
-  {% if is_ministry_admin or user.is_superuser %}<a href="{% url 'portal:exports' %}">Exports</a><a href="{% url 'portal:design_list' %}">Design</a>{% endif %}
-  {% if user.is_superuser %}<a href="{% url 'portal:health' %}">Health</a>{% endif %}
+  {% with u=request.resolver_match.url_name %}
+  <a href="{% url 'portal:dashboard' %}" {% if u == "dashboard" %}class="on" aria-current="page"{% endif %}>Dashboard</a>
+  <a href="{% url 'portal:doc_list' %}" {% if u == "doc_list" or u == "doc_detail" %}class="on" aria-current="page"{% endif %}>Documents</a>
+  <a href="{% url 'portal:doc_new' %}" {% if u == "doc_new" or u == "doc_new_type" %}class="on" aria-current="page"{% endif %}>+ New</a>
+  <a href="{% url 'portal:legacy_new' %}" {% if u == "legacy_new" %}class="on" aria-current="page"{% endif %}>Register old paper</a>
+  <a href="{% url 'portal:analytics' %}" {% if u == "analytics" %}class="on" aria-current="page"{% endif %}>Analytics</a>
+  <a href="{% url 'portal:reports' %}" {% if u == "reports" %}class="on" aria-current="page"{% endif %}>Reports</a>
+  {% if is_ministry_admin or user.is_superuser %}<a href="{% url 'portal:exports' %}" {% if u == "exports" %}class="on" aria-current="page"{% endif %}>Exports</a>{% endif %}
   <span class="sp"></span>
+  {% if is_ministry_admin or user.is_superuser %}<details><summary {% if u == "design_list" or u == "design_edit" or u == "health" %}class="on"{% endif %}>System</summary><div class="menu">
+    <a href="{% url 'portal:design_list' %}" {% if u == "design_list" or u == "design_edit" %}class="on" aria-current="page"{% endif %}>Design</a>
+    {% if user.is_superuser %}<a href="{% url 'portal:health' %}" {% if u == "health" %}class="on" aria-current="page"{% endif %}>Health</a>{% endif %}
+  </div></details>{% endif %}
   <a href="{% url 'portal:twofa_setup' %}" title="Two-factor login">{{ user.get_username }} &#128274;</a>
   <form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<button>Log out</button></form>
+  {% endwith %}
 </nav>
 {% endif %}
 <main>

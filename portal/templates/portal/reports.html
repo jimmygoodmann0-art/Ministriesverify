@@ -10,7 +10,7 @@
 <div class="card">
   <div class="row"><strong><a href="{% url 'portal:doc_detail' r.document_id %}">{{ r.document.holder_name }}</a></strong>
     <span class="mute">{{ r.document.doc_type.name }}, {{ r.document.ministry.name }}</span>
-    <span class="badge {{ r.document.effective_status }}">{{ r.document.effective_status }}</span></div>
+    <span class="badge {{ r.document.effective_status }}">{% if r.document.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ r.document.effective_status }}{% endif %}</span></div>
   <p>{{ r.reason }}</p>
   <p class="mute">{{ r.created_at|date:"j M Y H:i" }}{% if r.contact %}, contact: {{ r.contact }}{% endif %}</p>
   {% if r.status == "open" %}
