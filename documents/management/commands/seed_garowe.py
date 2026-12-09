@@ -42,8 +42,11 @@ BIRTH_CERTIFICATE = dict(
         "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
         "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
         "issue_place": "Garowe, Puntland",
+        "seed_version": 2,
     },
 )
+
+OLD_SIGNATORY = "Diiwaangeliyaha Dhalashada / Civil Registrar"  # default of the first seed version
 
 
 class Command(BaseCommand):
@@ -62,6 +65,10 @@ class Command(BaseCommand):
         ))
         if created:
             self.stdout.write("Created ministry: Garowe Local Government")
+        elif ministry.signatory_title == OLD_SIGNATORY:  # still the untouched first-version default
+            ministry.signatory_title = "Duqa Degmada Garowe / Mayor of Garowe"
+            ministry.save(update_fields=["signatory_title"])
+            self.stdout.write("Updated signatory title")
         if not ministry.logo and LOGO.exists():
             ministry.logo.save("garowe-logo.png", ContentFile(LOGO.read_bytes()), save=True)
             self.stdout.write("Saved Garowe logo")
@@ -71,9 +78,11 @@ class Command(BaseCommand):
             defaults={k: v for k, v in BIRTH_CERTIFICATE.items() if k != "name"})
         if made:
             self.stdout.write("Created document type: Birth Certificate")
-        elif (dt.layout_config or {}).get("style") != "certificate" and not dt.layout_config:
-            dt.layout_config = BIRTH_CERTIFICATE["layout_config"]
+        elif (dt.layout_config or {}).get("seed_version", 1) < BIRTH_CERTIFICATE["layout_config"]["seed_version"]:
+            # upgrade a design created by an older seed: new seed values win, other saved keys are kept
+            dt.layout_config = {**(dt.layout_config or {}), **BIRTH_CERTIFICATE["layout_config"]}
             dt.save(update_fields=["layout_config"])
+            self.stdout.write("Upgraded Birth Certificate design")
 
         User = get_user_model()
         for role in ("issuer", "approver", "admin"):
