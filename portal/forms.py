@@ -97,6 +97,10 @@ class DesignForm(forms.Form):
     font_size = forms.IntegerField(required=False, min_value=9, max_value=14, label="Text size (9 to 14)")
     qr_side = forms.ChoiceField(required=False, label="QR position",
                                 choices=[("right", "Bottom right"), ("left", "Bottom left")])
+    public_hide = forms.CharField(
+        required=False, max_length=200, label="Hide on the public verification page (comma separated keys)",
+        help_text="Certificate style only. The certificate itself is not changed. "
+                  "Example: father_name,mother_name,dob. The holder's name is always shown.")
 
     background = forms.ImageField(
         required=False, label="Import background image (PNG or JPG, up to 5 MB)",
@@ -106,7 +110,7 @@ class DesignForm(forms.Form):
     remove_background = forms.BooleanField(required=False, label="Remove the imported background")
 
     CARD_ONLY = ("card_style", "front_fields", "show_dates", "back_text")
-    LETTER_ONLY = ("letter_subtitle", "show_photo", "signature_label", "font_size", "qr_side")
+    LETTER_ONLY = ("letter_subtitle", "show_photo", "signature_label", "font_size", "qr_side", "public_hide")
 
     def __init__(self, doc_type, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -117,12 +121,23 @@ class DesignForm(forms.Form):
         current = cfg(doc_type)
         for name, field in self.fields.items():
             field.initial = current.get(name)
+        if "public_hide" in self.fields:
+            self.fields["public_hide"].initial = ", ".join(current.get("public_hide") or [])
+            if current.get("style") != "certificate":
+                del self.fields["public_hide"]  # only meaningful for certificate-style documents
 
     def clean_accent_color(self):
         value = self.cleaned_data.get("accent_color", "").strip()
         if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
             raise forms.ValidationError("Use a hex colour like #0b5d3b.")
         return value
+
+    def clean_public_hide(self):
+        raw = self.cleaned_data.get("public_hide", "")
+        keys = [k.strip() for k in raw.split(",") if k.strip()]
+        if any(not re.fullmatch(r"\w+", k) for k in keys):
+            raise forms.ValidationError("Use field keys separated by commas, like father_name,mother_name.")
+        return keys
 
     def clean_background(self):
         f = self.cleaned_data.get("background")

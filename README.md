@@ -103,6 +103,6 @@ Every such action is recorded in the audit log with the user name. Create more s
 `entrypoint.sh` runs `python manage.py seed_garowe` on every start. It is idempotent: it creates **Garowe Local Government** (with its logo) and a **Birth Certificate** document type if missing, and never overwrites a design staff have edited. It creates no users.
 
 - Super admins can issue for Garowe immediately. For municipal staff, add Memberships in `/admin/`, or run `python manage.py seed_garowe --issuer USER --approver USER --admin USER` (users must already exist).
-- Fields: full name (holder), date of birth, place of birth, sex, father, mother, registration number. The public verify page shows only name, document type and dates, never DOB or parents.
+- Fields: full name (holder), date of birth, place of birth, sex, father, mother, registration number. The public verify page for Garowe birth certificates looks like the certificate. To keep fields off that public page (for example `father_name,mother_name,dob`), set "Hide on the public verification page" on the Design page; the printed PDF is unchanged.
 - The layout is a landscape A4 certificate (`layout_config.style = "certificate"`). Header lines, title, rows and stamp text can be changed in `layout_config`; accent colour and background are editable in the portal Design page.
 - The header (Puntland coat of arms, Ministry of Interior lines), issue place and stamp text come from `layout_config`; the signatory title (default "Duqa Degmada Garowe / Mayor of Garowe") is set on the ministry in `/admin/`.

@@ -1,5 +1,6 @@
 import hashlib
 import re
+from pathlib import Path
 
 from django.http import Http404, HttpResponse, JsonResponse
 from django.templatetags.static import static
@@ -36,7 +37,37 @@ def _result(request, state, doc=None, message="", token="", status=200):
         "banner": t[state.lower()],
         "security_code": check_code(doc) if doc else "",
         "brand": _brand(doc),
+        "cert": _cert(doc),
     }, status=status)
+
+
+def _cert(doc):
+    """Certificate-style view model for documents whose design is style="certificate" (e.g. birth certificates)."""
+    if doc is None:
+        return None
+    k = doc.doc_type.layout_config or {}
+    if doc.doc_type.layout != "letter" or k.get("style") != "certificate":
+        return None
+    from documents.render import DEFAULT_CERT_ROWS, _cert_value
+    hidden = set(k.get("public_hide") or [])
+    emblem = k.get("emblem") or ""
+    if not (emblem and re.fullmatch(r"[\w-]+", emblem)
+            and (Path(__file__).resolve().parent / "static" / "verify" / f"{emblem}.png").exists()):
+        emblem = ""
+    sig = [p.strip() for p in re.split(r"\s*/\s*|\n", k.get("signature_label") or doc.ministry.signatory_title or "") if p.strip()]
+    approver = ""
+    if doc.approved_by:
+        approver = doc.approved_by.get_full_name() or doc.approved_by.get_username()
+    return {
+        "title_so": k.get("title_so") or doc.doc_type.name,
+        "title_en": k.get("title_en") or "",
+        "left": k.get("header_left") or [], "right": k.get("header_right") or [],
+        "emblem": emblem,
+        "rows": [(label, _cert_value(doc, key)) for label, key in (k.get("rows") or DEFAULT_CERT_ROWS)
+                 if key == "@name" or key not in hidden],
+        "place": k.get("issue_place") or "",
+        "signatory": sig, "approver": approver,
+    }
 
 
 def _brand(doc):

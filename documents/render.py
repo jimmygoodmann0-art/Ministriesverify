@@ -59,6 +59,7 @@ DEFAULT_CFG = {
     "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
     "emblem": "",                # asset in documents/assets/ used as header emblem + watermark; blank = ministry logo
     "issue_place": "",           # printed beside the QR with the issue date; blank = hidden
+    "public_hide": [],           # data keys left off the PUBLIC verification page (the PDF is unchanged)
 }
 
 ASSETS = Path(__file__).resolve().parent / "assets"
