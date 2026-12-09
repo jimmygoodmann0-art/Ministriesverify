@@ -105,4 +105,4 @@ Every such action is recorded in the audit log with the user name. Create more s
 - Super admins can issue for Garowe immediately. For municipal staff, add Memberships in `/admin/`, or run `python manage.py seed_garowe --issuer USER --approver USER --admin USER` (users must already exist).
 - Fields: full name (holder), date of birth, place of birth, sex, father, mother, registration number. The public verify page shows only name, document type and dates, never DOB or parents.
 - The layout is a landscape A4 certificate (`layout_config.style = "certificate"`). Header lines, title, rows and stamp text can be changed in `layout_config`; accent colour and background are editable in the portal Design page.
-- The signatory title (default "Diiwaangeliyaha Dhalashada / Civil Registrar") is set on the ministry in `/admin/`.
+- The header (Puntland coat of arms, Ministry of Interior lines), issue place and stamp text come from `layout_config`; the signatory title (default "Duqa Degmada Garowe / Mayor of Garowe") is set on the ministry in `/admin/`.

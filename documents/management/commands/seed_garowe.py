@@ -36,6 +36,12 @@ BIRTH_CERTIFICATE = dict(
         "title_so": "Shahaadada Dhalashada",
         "title_en": "Birth Certificate",
         "show_photo": False,
+        "emblem": "puntland_arms",
+        "header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda Arrimaha Gudaha", "Iyo Federaalka"],
+        "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry of Interior", "and Federal Affairs"],
+        "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
+        "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
+        "issue_place": "Garowe, Puntland",
     },
 )
 
@@ -52,7 +58,7 @@ class Command(BaseCommand):
         ministry, created = Ministry.objects.get_or_create(slug=SLUG, defaults=dict(
             name="Garowe Local Government",
             primary_color="#1f4fb5",
-            signatory_title="Diiwaangeliyaha Dhalashada / Civil Registrar",
+            signatory_title="Duqa Degmada Garowe / Mayor of Garowe",
         ))
         if created:
             self.stdout.write("Created ministry: Garowe Local Government")

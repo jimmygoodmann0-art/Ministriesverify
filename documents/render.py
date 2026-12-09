@@ -7,6 +7,7 @@ Look and feel is controlled per document type by DocumentType.layout_config (see
 import hashlib
 import io
 import re
+from pathlib import Path
 
 from django.core.files.storage import default_storage
 import math
@@ -54,9 +55,13 @@ DEFAULT_CFG = {
     "title_so": "",              # blank = document type name
     "title_en": "",
     "rows": [],                  # [[label, data_key], ...]; key "@name" = holder name; blank = birth-certificate rows
-    "stamp_top": "DOWLADDA HOOSE EE DEGMADA GAROWE",
-    "stamp_bottom": "GAROWE LOCAL GOVERNMENT",
+    "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
+    "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
+    "emblem": "",                # asset in documents/assets/ used as header emblem + watermark; blank = ministry logo
+    "issue_place": "",           # printed beside the QR with the issue date; blank = hidden
 }
+
+ASSETS = Path(__file__).resolve().parent / "assets"
 
 # Birth-certificate rows (Somali label, data key). "@name" is the holder name.
 DEFAULT_CERT_ROWS = [
@@ -411,6 +416,10 @@ def _cert_value(doc, key):
     return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else s
 
 
+def _fmt_num(dt):
+    return dt.strftime("%d/%m/%Y") if dt else ""
+
+
 def _wave_strip(c, x, y, w, h, vertical=False):
     """Interlaced sine lines inside a border strip (guilloche-style, hard to copy cleanly)."""
     c.saveState()
@@ -447,7 +456,7 @@ def _arc_text(c, text, cx, cy, r, font, size, top=True):
         c.restoreState()
 
 
-def _stamp(c, cx, cy, r, logo, top_text, bottom_text, color):
+def _stamp(c, cx, cy, r, logo, top_text, bottom_text, color, ink=None):
     c.saveState()
     c.setStrokeColor(color)
     c.setFillColor(color)
@@ -465,7 +474,10 @@ def _stamp(c, cx, cy, r, logo, top_text, bottom_text, color):
     c.drawCentredString(cx - ring - 0.1 * mm, cy - 0.8 * mm, "*")
     c.drawCentredString(cx + ring + 0.1 * mm, cy - 0.8 * mm, "*")
     c.restoreState()
-    if logo:
+    if ink:
+        box = r * 1.1
+        c.drawImage(ink, cx - box / 2, cy - box / 2, box, box, preserveAspectRatio=True, anchor="c", mask="auto")
+    elif logo:
         # show only the emblem inside the Garowe logo's own ring (centre 51.5% / 48.9% from top, radius 30.5% of width)
         inner = r * 0.60
         size = inner / 0.305
@@ -482,6 +494,8 @@ def _certificate(c, doc, k):
     brand = _color(doc.ministry, k)
     url = verify_url(doc)
     logo = _image(doc.ministry.logo) if k["show_logo"] else None
+    emblem_file = ASSETS / f"{k['emblem']}.png" if k["emblem"] and (ASSETS / f"{k['emblem']}.png").exists() else None
+    ink_file = ASSETS / f"{k['emblem']}_stamp.png" if emblem_file and (ASSETS / f"{k['emblem']}_stamp.png").exists() else None
     band = 8 * mm
 
     # paper tint, faint waves, border
@@ -503,7 +517,10 @@ def _certificate(c, doc, k):
     # header: Somali left, English right, logo centre
     left = k["header_left"] or ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Dowladda Hoose ee", "Degmada Garowe"]
     right = k["header_right"] or ["PUNTLAND STATE OF SOMALIA", "Garowe Local Government"]
-    if logo:
+    if emblem_file:
+        c.drawImage(str(emblem_file), W / 2 - 31 * mm, H - 51 * mm, 62 * mm, 34 * mm,
+                    preserveAspectRatio=True, anchor="c", mask="auto")
+    elif logo:
         _fit_image(c, logo, W / 2 - 17 * mm, H - 50 * mm, 34 * mm, 34 * mm)
     y = H - 24 * mm
     for i, line in enumerate(left):
@@ -520,10 +537,10 @@ def _certificate(c, doc, k):
         y -= 7 * mm
     c.setStrokeColor(brand)
     c.setLineWidth(0.8)
-    c.line(14 * mm, H - 54 * mm, W - 14 * mm, H - 54 * mm)
+    c.line(14 * mm, H - 52 * mm, W - 14 * mm, H - 52 * mm)
 
     # title banner
-    bx, bw, bh, by = 62 * mm, W - 124 * mm, 19 * mm, H - 76 * mm
+    bx, bw, bh, by = 62 * mm, W - 124 * mm, 19 * mm, H - 74 * mm
     c.setFillColor(NAVY)
     c.roundRect(bx, by, bw, bh, 5 * mm, stroke=0, fill=1)
     c.setFillColor(white)
@@ -541,16 +558,20 @@ def _certificate(c, doc, k):
         c.restoreState()
 
     # details panel with faint logo behind
-    px, pw, ptop, pbot = 18 * mm, W - 36 * mm, H - 82 * mm, 66 * mm
+    px, pw, ptop, pbot = 18 * mm, W - 36 * mm, H - 78 * mm, 64 * mm
     c.setFillColor(white)
     c.setFillAlpha(0.45)
     c.roundRect(px, pbot, pw, ptop - pbot, 4 * mm, stroke=0, fill=1)
     c.setFillAlpha(1)
-    if logo:
+    if emblem_file or logo:
         c.saveState()
-        c.setFillAlpha(0.10)
-        c.drawImage(logo, W / 2 - 26 * mm, pbot + 3 * mm, 52 * mm, ptop - pbot - 6 * mm,
-                    preserveAspectRatio=True, anchor="c", mask="auto")
+        c.setFillAlpha(0.13 if emblem_file else 0.10)
+        if emblem_file:  # large faint emblem on the right of the panel
+            c.drawImage(str(emblem_file), W - 18 * mm - 80 * mm, pbot + 4 * mm, 72 * mm, ptop - pbot - 8 * mm,
+                        preserveAspectRatio=True, anchor="c", mask="auto")
+        else:
+            c.drawImage(logo, W / 2 - 26 * mm, pbot + 3 * mm, 52 * mm, ptop - pbot - 6 * mm,
+                        preserveAspectRatio=True, anchor="c", mask="auto")
         c.restoreState()
     c.setStrokeColor(brand)
     c.setLineWidth(0.6)
@@ -569,18 +590,30 @@ def _certificate(c, doc, k):
         y -= step
 
     # bottom: QR left, stamp centre, signature right
-    qr = 31 * mm
-    draw_qr(c, url, 22 * mm, 24 * mm, qr)
+    qr, qx = 31 * mm, 17 * mm
+    draw_qr(c, url, qx, 25 * mm, qr)
     c.setFillColor(black)
     c.setFont("Helvetica-Bold", 8)
-    c.drawCentredString(22 * mm + qr / 2, 19.5 * mm, _short(doc))
+    c.drawCentredString(qx + qr / 2, 20.5 * mm, _short(doc))
     c.setFont("Helvetica", 6)
     c.setFillColor(HexColor("#44506b"))
-    c.drawCentredString(22 * mm + qr / 2, 16.5 * mm, "Scan to verify, or type this code")
+    c.drawCentredString(qx + qr / 2, 17.5 * mm, "Scan to verify, or type this code")
 
-    _stamp(c, W / 2, 39 * mm, 20 * mm, logo, k["stamp_top"], k["stamp_bottom"], brand)
+    if k["issue_place"]:  # divider, place and issue date beside the QR
+        c.setStrokeColor(brand)
+        c.setLineWidth(0.6)
+        c.line(54 * mm, 22 * mm, 54 * mm, 56 * mm)
+        c.setFillColor(NAVY)
+        c.setFont("Times-BoldItalic", 13)
+        c.drawString(59 * mm, 46 * mm, k["issue_place"][:30])
+        c.setFont("Times-BoldItalic", 9)
+        c.drawString(59 * mm, 39.5 * mm, "Taariikhda La Soo Saaray:")
+        c.setFont("Times-Bold", 15)
+        c.drawString(59 * mm, 33 * mm, _fmt_num(doc.issued_at))
 
-    sx, sw = W - 18 * mm - 78 * mm, 78 * mm
+    _stamp(c, W / 2 + 6 * mm, 38 * mm, 24 * mm, logo, k["stamp_top"], k["stamp_bottom"], brand, ink=str(ink_file) if ink_file else None)
+
+    sx, sw = W - 18 * mm - 76 * mm, 76 * mm
     approver = ""
     if doc.approved_by:
         approver = doc.approved_by.get_full_name() or doc.approved_by.get_username()
@@ -599,7 +632,7 @@ def _certificate(c, doc, k):
         c.drawCentredString(sx + sw / 2, 33.5 * mm, parts[1][:50])
     c.setFont("Helvetica", 7)
     c.setFillColor(HexColor("#44506b"))
-    c.drawCentredString(sx + sw / 2, 27 * mm, f"Issued {_fmt(doc.issued_at)}   Ref {_ref(doc)}   Security code {check_code(doc)}")
+    c.drawCentredString(sx + sw / 2, 27 * mm, f"Ref {_ref(doc)}   Security code {check_code(doc)}")
 
     footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
                                   "with matching details.")
