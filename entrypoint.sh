@@ -4,15 +4,6 @@ set -e
 APPS="ministries documents verify portal api"
 MEDIA_ROOT="${MEDIA_ROOT:-/app/media}"
 
-# Drop root privileges: fix ownership of the media folder (volumes/disks are mounted root-owned), then re-run as "app".
-if [ "$(id -u)" = "0" ] && command -v gosu >/dev/null 2>&1 && id app >/dev/null 2>&1; then
-  if [ "$FILE_STORAGE" != "database" ]; then
-    mkdir -p "$MEDIA_ROOT"
-    find "$MEDIA_ROOT" ! -user app -exec chown app:app {} + 2>/dev/null || true
-  fi
-  exec gosu app "$0" "$@"
-fi
-
 # Migrations must be committed to the repo. Fail loudly instead of starting with an empty schema.
 missing=""
 for a in $APPS; do
@@ -45,18 +36,12 @@ if [ -n "$DJANGO_SUPERUSER_USERNAME" ] && [ -n "$DJANGO_SUPERUSER_PASSWORD" ]; t
     --email "${DJANGO_SUPERUSER_EMAIL:-admin@example.com}" >/dev/null 2>&1 || true
 fi
 
+# Garowe Local Government + Birth Certificate type (idempotent; never overwrites edits). A failure must not stop the app.
+python manage.py seed_garowe || echo "WARNING: seed_garowe failed; Garowe Local Government was not created."
+
 # Optional: load demo data (idempotent). Set SEED_DEMO=1 and DEMO_PASSWORD.
 if [ "$SEED_DEMO" = "1" ]; then
   python manage.py seed_demo
-fi
-
-# Optional: create the Garowe Local Government tenant and its Birth Certificate template (idempotent).
-if [ "$SEED_GAROWE" = "1" ]; then
-  if [ "$SEED_GAROWE_STAFF" = "1" ]; then
-    python manage.py seed_garowe --demo-staff
-  else
-    python manage.py seed_garowe
-  fi
 fi
 
 exec "$@"

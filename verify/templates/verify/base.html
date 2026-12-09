@@ -6,29 +6,54 @@
 <meta name="robots" content="noindex">
 <title>{{ t.site_title }}</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="{{ brand|default:'#0b5d3b' }}">
+<meta name="theme-color" content="{{ brand|default:'#162B4D' }}">
 {% if brand %}<style>:root{--brand:{{ brand }}}</style>{% endif %}
 <style>
-  body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;color:#1a1a1a;line-height:1.5}
-  :root{--brand:#0b5d3b}
-  .top{display:flex;gap:10px;align-items:center;padding:10px 16px;background:var(--brand);color:#fff;font-size:.9rem}
-  .top a{color:#fff;text-decoration:none}.top .sp{flex:1}.top .on{font-weight:700;text-decoration:underline}
+  body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;color:var(--ink);line-height:1.5}
+    .top{display:flex;gap:10px;align-items:center;padding:10px 16px;background:var(--brand);color:var(--on-brand);font-size:.9rem}
+  .top a{color:var(--on-brand);text-decoration:none}.top .sp{flex:1}.top .on{font-weight:700;text-decoration:underline}
   .wrap{padding:16px}
-  .card{max-width:440px;margin:20px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.08)}
-  .banner{padding:18px;text-align:center;font-weight:700;font-size:1.25rem;color:#fff}
+  .card{max-width:440px;margin:20px auto;background:var(--card);border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.08)}
+  .banner{padding:18px;text-align:center;font-weight:700;font-size:1.25rem;color:var(--on-brand)}
   .SUPERSEDED{background:#6b5b95}.VALID{background:#1b8a3a}.EXPIRED{background:#b7791f}.REVOKED,.INVALID{background:#b42318}
   .body{padding:20px}
   .logo{display:block;max-height:56px;margin:0 auto 12px}
   .photo{display:block;width:120px;height:150px;object-fit:cover;border-radius:8px;margin:0 auto 14px}
-  dl{margin:0}dt{font-size:.75rem;color:#667;text-transform:uppercase;margin-top:12px}dd{margin:2px 0 0}
-  .note{font-size:.82rem;color:#667;margin-top:18px;text-align:center}
-  input[type=text],input[type=file],textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid #c9ccd2;border-radius:8px;font-size:1rem}
-  button,.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:12px;margin-top:12px;border:0;border-radius:8px;background:var(--brand);color:#fff;font-size:1rem;text-decoration:none;cursor:pointer}
+  dl{margin:0}dt{font-size:.75rem;color:var(--mute);text-transform:uppercase;margin-top:12px}dd{margin:2px 0 0}
+  .note{font-size:.82rem;color:var(--mute);margin-top:18px;text-align:center}
+  input[type=text],input[type=file],textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid var(--line);border-radius:8px;font-size:1rem}
+  button,.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:12px;margin-top:12px;border:0;border-radius:8px;background:var(--brand);color:var(--on-brand);font-size:1rem;text-decoration:none;cursor:pointer}
   .link{display:block;text-align:center;margin-top:14px;font-size:.88rem;color:var(--brand)}
   .err{color:#b42318}
+  body{font-family:"Inter","Public Sans",system-ui,sans-serif;background:var(--canvas);color:var(--ink);font-variant-numeric:tabular-nums}
+  .utility{background:var(--util);color:var(--util-ink);font-size:12px;padding:6px 16px;display:flex;gap:8px;align-items:center}
+  .card{border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px var(--shadow)}
+  input[type=text],input[type=file],textarea,button,.btn,.photo{border-radius:4px}
+  button,.btn{font-weight:600}
+  .top{border-bottom:3px solid var(--gold);padding:12px 24px}
+  .top a.on{text-decoration-color:var(--gold);text-underline-offset:5px}
+  .wrap{padding:24px 16px}
+  .card{max-width:520px;border-top:4px solid var(--brand)}
+  .body{padding:28px}
+  .body h1,.body h2{margin-top:0;line-height:1.25}
+  input[type=text],input[type=file],textarea{border:1px solid var(--field)}
+  button,.btn{border:1px solid var(--hover)}
+  button:hover,.btn:hover{filter:brightness(.85)}
+  a.btn[href*="scan"]{background:var(--card);color:var(--brand);border-color:var(--brand)}
+  .link{color:var(--ink);font-weight:600}.link:hover{color:var(--brand)}
+  :focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+  .top{background:var(--nav)}.top,.top a{color:var(--nav-ink)}
+  .banner{color:#fff}.VALID{background:#166534}.EXPIRED,.REVOKED,.INVALID{background:#991B1B}.SUPERSEDED{background:#5B21B6}
+  button:not([data-mode]):hover,.btn:hover{background:var(--hover);color:#fff;filter:none}
+  a.btn[href*="scan"],a.btn[href*="scan"]:hover{background:var(--card);color:var(--accent);border-color:var(--accent)}
+  .link,dt,.note{color:var(--mute)}.link:hover{color:var(--accent)}.err{color:var(--bad-ink)}
+  #code{font-variant-numeric:tabular-nums;letter-spacing:.04em}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Public+Sans:wght@400;600;700&display=swap">
+{% include "theme/head.html" %}
 </head>
 <body>
+<div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" style="fill:var(--brass)" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> Official Government Document Verification &amp; Registry Portal<span class="themes" role="group" aria-label="Colour theme"><button type="button" data-mode="light" aria-pressed="false">Light</button><button type="button" data-mode="dark" aria-pressed="false">Dark</button><button type="button" data-mode="system" aria-pressed="false">System</button></span></div>
 <div class="top">
   <a href="{% url 'home' %}"><strong>{% if doc %}{{ doc.ministry.name }}{% else %}{{ t.site_title }}{% endif %}</strong></a><span class="sp"></span>
   <a href="?lang=en" {% if lang == "en" %}class="on"{% endif %}>English</a>

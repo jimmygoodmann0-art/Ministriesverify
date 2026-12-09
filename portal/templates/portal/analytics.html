@@ -8,7 +8,7 @@
 </div>
 
 {% if suspicious %}
-<div class="card" style="border-left:4px solid #b42318"><h2>High activity in the last 24 hours</h2>
+<div class="card" style="border-left:4px solid var(--bad-line)"><h2>High activity in the last 24 hours</h2>
   <p class="mute">Scanned from 10 or more different devices. A genuine card is rarely checked by so many people, so this can mean a copied QR.</p>
   <div class="scroll"><table>
   {% for s in suspicious %}
@@ -23,7 +23,7 @@
   {% for d, n, pct in per_day %}
   <div style="display:flex;align-items:center;gap:8px;font-size:.78rem">
     <span style="width:52px" class="mute">{{ d|date:"j M" }}</span>
-    <div style="flex:1;background:#eef0f2;border-radius:4px;height:10px"><div style="width:{{ pct }}%;background:var(--brand);height:10px;border-radius:4px"></div></div>
+    <div style="flex:1;background:var(--row);border-radius:4px;height:10px"><div style="width:{{ pct }}%;background:var(--brand);height:10px;border-radius:4px"></div></div>
     <span style="width:30px;text-align:right">{{ n }}</span>
   </div>
   {% endfor %}

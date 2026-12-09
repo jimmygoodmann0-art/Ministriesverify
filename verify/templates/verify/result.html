@@ -10,7 +10,6 @@
       <dt>{{ t.issued_by }}</dt><dd>{{ doc.ministry.name }}</dd>
       <dt>{{ t.document }}</dt><dd>{{ doc.doc_type.name }}</dd>
       <dt>{{ t.holder }}</dt><dd>{{ doc.holder_name }}</dd>
-      {% if doc.serial_number %}<dt>{{ t.serial }}</dt><dd>{{ doc.serial_number }}</dd>{% endif %}
       <dt>{{ t.issued }}</dt><dd>{{ doc.issued_at|date:"j M Y" }}</dd>
       <dt>{{ t.security_code }}</dt><dd><strong>{{ security_code }}</strong></dd>
       <dt>{{ t.expires }}</dt><dd>{% if doc.expires_at %}{{ doc.expires_at|date:"j M Y" }}{% else %}{{ t.no_expiry }}{% endif %}</dd>

@@ -1,7 +1,7 @@
 {% extends "portal/base.html" %}
 {% block title %}{{ doc.holder_name }}{% endblock %}
 {% block content %}
-<h1>{{ doc.holder_name }} <span class="badge {{ doc.effective_status }}">{{ doc.effective_status }}</span></h1>
+<h1>{{ doc.holder_name }} <span class="badge {{ doc.effective_status }}">{% if doc.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ doc.effective_status }}{% endif %}</span></h1>
 
 <div class="card">
   {% if doc.photo %}<img class="photo" src="{{ doc.photo.url }}" alt="">{% endif %}

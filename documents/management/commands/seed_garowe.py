@@ -1,82 +1,81 @@
-"""Create the Garowe Local Government tenant: logo, colour and the Birth Certificate template (framed certificate,
-Somali/English, automatic registration numbers GRW-BD-<year>-<number>). Safe to run repeatedly.
+"""Create the Garowe Local Government issuer and its Birth Certificate document type.
 
-  python manage.py seed_garowe                 tenant + template only
-  python manage.py seed_garowe --demo-staff    also demo accounts garowe_issuer / garowe_approver / garowe_admin
+Real configuration, not demo data. Safe to run on every start: it only creates what is missing and never
+overwrites a design or logo that staff have changed. No user accounts or passwords are created here.
+
+Optionally attach EXISTING users to the municipality:
+    python manage.py seed_garowe --issuer reg1 --approver reg2 --admin registrar
+(Or add Memberships in /admin/. Super admins can already see and issue for every ministry.)
 """
-import os
-import secrets
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
-from django.db import transaction
 
 from documents.models import DocumentType
 from ministries.models import Membership, Ministry
 
-LOGO = Path(__file__).resolve().parents[3] / "ministries" / "assets" / "garowe_logo.png"
+SLUG = "garowe-local-government"
+LOGO = Path(__file__).resolve().parents[3] / "ministries" / "seed_assets" / "garowe_logo.png"
 
-FIELDS = {
-    "birth_date": {"type": "date", "label": "Taariikhda Dhalashada"},
-    "birth_place": {"type": "text", "label": "Goobta Dhalashada"},
-    "sex": {"type": "choice", "label": "Jinsiga", "choices": ["Lab", "Dheddig"]},
-    "father_name": {"type": "text", "label": "Magaca Aabbaha"},
-    "mother_name": {"type": "text", "label": "Magaca Hooyada"},
-}
-
-LAYOUT = {
-    "field_order": ["birth_date", "birth_place", "sex", "father_name", "mother_name"],
-    "cert_head_so": "DOWLADDA PUNTLAND\nEE SOOMAALIYA",
-    "cert_sub_so": "Dowladda Hoose ee\nDegmada Garowe",
-    "cert_head_en": "PUNTLAND STATE OF SOMALIA",
-    "cert_sub_en": "Garowe Local Government",
-    "cert_title_so": "SHAHAADADA DHALASHADA",
-    "cert_title_en": "BIRTH CERTIFICATE",
-    "cert_name_label": "Magaca Buuxa",
-    "cert_number_label": "Diiwaangelinta No.",
-    "cert_date_label": "Taariikhda la bixiyay",
-    # CONFIRM with the municipality who signs birth certificates, then edit in Portal > Design
-    "cert_sig_so": "Duqa Degmada Garowe",
-    "cert_sig_en": "Mayor of Garowe",
-    "cert_stamp_top": "DOWLADDA HOOSE EE DEGMADA GAROWE",
-    "cert_stamp_bottom": "GAROWE LOCAL GOVERNMENT",
-    "cert_show_stamp": True,
-    "cert_show_watermark": True,
-    "show_logo": True,
-}
+BIRTH_CERTIFICATE = dict(
+    name="Birth Certificate",
+    layout="letter",
+    validity_days=None,  # a birth certificate does not expire
+    fields_schema={
+        "dob": {"type": "date", "label": "Date of birth (Taariikhda Dhalashada)"},
+        "place_of_birth": {"type": "text", "label": "Place of birth (Goobta Dhalashada)"},
+        "sex": {"type": "text", "label": "Sex (Jinsiga): Labka or Dheddig"},
+        "father_name": {"type": "text", "label": "Father's name (Magaca Aabbaha)"},
+        "mother_name": {"type": "text", "label": "Mother's name (Magaca Hooyada)"},
+        "registration_no": {"type": "text", "label": "Registration No. (Diiwaangelinta No.)"},
+    },
+    layout_config={
+        "style": "certificate",
+        "title_so": "Shahaadada Dhalashada",
+        "title_en": "Birth Certificate",
+        "show_photo": False,
+    },
+)
 
 
 class Command(BaseCommand):
-    help = "Create the Garowe Local Government tenant and its Birth Certificate template."
+    help = "Create Garowe Local Government and its Birth Certificate type (idempotent)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--demo-staff", action="store_true", help="Create demo issuer/approver/admin accounts")
+        for role in ("issuer", "approver", "admin"):
+            parser.add_argument(f"--{role}", action="append", default=[],
+                                help=f"Existing username to add as {role} (repeatable)")
 
-    @transaction.atomic
     def handle(self, *args, **opts):
-        m, created = Ministry.objects.get_or_create(
-            slug="garowe-local-government",
-            defaults={"name": "Garowe Local Government", "primary_color": "#1b4fc4",
-                      "signatory_title": "Mayor of Garowe"})
-        if not m.logo and LOGO.exists():
-            m.logo.save("garowe-logo.png", ContentFile(LOGO.read_bytes()), save=True)
-        dt, dt_created = DocumentType.objects.get_or_create(
-            ministry=m, name="Birth Certificate",
-            defaults={"layout": "certificate", "validity_days": None, "fields_schema": FIELDS,
-                      "layout_config": LAYOUT, "number_format": "GRW-BD-{year}-{seq:06d}"})
-        self.stdout.write(f"Garowe Local Government: {'created' if created else 'already there'}; "
-                          f"Birth Certificate template: {'created' if dt_created else 'already there'}.")
+        ministry, created = Ministry.objects.get_or_create(slug=SLUG, defaults=dict(
+            name="Garowe Local Government",
+            primary_color="#1f4fb5",
+            signatory_title="Diiwaangeliyaha Dhalashada / Civil Registrar",
+        ))
+        if created:
+            self.stdout.write("Created ministry: Garowe Local Government")
+        if not ministry.logo and LOGO.exists():
+            ministry.logo.save("garowe-logo.png", ContentFile(LOGO.read_bytes()), save=True)
+            self.stdout.write("Saved Garowe logo")
 
-        if opts["demo_staff"]:
-            User = get_user_model()
-            password = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(10)
-            for role in ("issuer", "approver", "admin"):
-                username = f"garowe_{role}"
-                user, new = User.objects.get_or_create(username=username)
-                if new:
-                    user.set_password(password)
-                    user.save()
-                    self.stdout.write(f"  account {username} / {password}")
-                Membership.objects.get_or_create(user=user, ministry=m, role=role)
+        dt, made = DocumentType.objects.get_or_create(
+            ministry=ministry, name=BIRTH_CERTIFICATE["name"],
+            defaults={k: v for k, v in BIRTH_CERTIFICATE.items() if k != "name"})
+        if made:
+            self.stdout.write("Created document type: Birth Certificate")
+        elif (dt.layout_config or {}).get("style") != "certificate" and not dt.layout_config:
+            dt.layout_config = BIRTH_CERTIFICATE["layout_config"]
+            dt.save(update_fields=["layout_config"])
+
+        User = get_user_model()
+        for role in ("issuer", "approver", "admin"):
+            for username in opts[role]:
+                user = User.objects.filter(username=username).first()
+                if user is None:
+                    self.stderr.write(f"  user '{username}' does not exist, skipped")
+                    continue
+                Membership.objects.get_or_create(user=user, ministry=ministry, role=role)
+                self.stdout.write(f"  {username} -> {role}")
+        self.stdout.write("Garowe Local Government is ready.")

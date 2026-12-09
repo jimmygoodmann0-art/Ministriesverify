@@ -3,10 +3,7 @@ from django import forms
 from documents.imaging import normalize_photo
 
 
-def _field_for(kind, label, required, choices=None):
-    if kind == "choice":
-        return forms.ChoiceField(label=label, required=required,
-                                 choices=([("", "---------")] if not required else []) + [(c, c) for c in (choices or [])])
+def _field_for(kind, label, required):
     if kind == "date":
         return forms.DateField(label=label, required=required,
                                widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
@@ -34,14 +31,12 @@ class DocumentForm(forms.Form):
             self.fields["issue_now"] = forms.BooleanField(
                 required=False, initial=True, label="Issue immediately (super admin, no approval needed)")
         self.extra_keys = []
-        for key, spec in doc_type.field_items():
-            choices = None
+        for key, spec in (doc_type.fields_schema or {}).items():
             if isinstance(spec, dict):
                 kind, label, required = spec.get("type", "text"), spec.get("label"), spec.get("required", True)
-                choices = spec.get("choices")
             else:
                 kind, label, required = spec, None, True
-            self.fields[f"x_{key}"] = _field_for(kind, label or key.replace("_", " ").title(), required, choices)
+            self.fields[f"x_{key}"] = _field_for(kind, label or key.replace("_", " ").title(), required)
             self.extra_keys.append(key)
         if instance is not None:
             self.fields["holder_name"].initial = instance.holder_name
@@ -103,55 +98,25 @@ class DesignForm(forms.Form):
     qr_side = forms.ChoiceField(required=False, label="QR position",
                                 choices=[("right", "Bottom right"), ("left", "Bottom left")])
 
-    # Framed certificate only
-    cert_head_so = forms.CharField(required=False, max_length=80, label="Heading, Somali (one or two lines)",
-                                   widget=forms.Textarea(attrs={"rows": 2}))
-    cert_sub_so = forms.CharField(required=False, max_length=80, label="Italic lines under the Somali heading",
-                                  widget=forms.Textarea(attrs={"rows": 2}))
-    cert_head_en = forms.CharField(required=False, max_length=80, label="Heading, English",
-                                   widget=forms.Textarea(attrs={"rows": 2}))
-    cert_sub_en = forms.CharField(required=False, max_length=80, label="Italic line under the English heading",
-                                  help_text="Blank = ministry name")
-    cert_title_so = forms.CharField(required=False, max_length=40, label="Title, Somali (big)")
-    cert_title_en = forms.CharField(required=False, max_length=40, label="Title, English (small)")
-    cert_name_label = forms.CharField(required=False, max_length=40, label="Label for the holder's name")
-    cert_number_label = forms.CharField(required=False, max_length=40, label="Label for the registration number")
-    cert_date_label = forms.CharField(required=False, max_length=40, label="Label for the issue date")
-    cert_sig_so = forms.CharField(required=False, max_length=60, label="Signatory title, Somali")
-    cert_sig_en = forms.CharField(required=False, max_length=60, label="Signatory title, English",
-                                  help_text="Blank = ministry signatory title")
-    cert_show_stamp = forms.BooleanField(required=False, label="Show the official stamp")
-    cert_stamp_top = forms.CharField(required=False, max_length=60, label="Stamp text, top")
-    cert_stamp_bottom = forms.CharField(required=False, max_length=46, label="Stamp text, bottom",
-                                        help_text="Blank = ministry name")
-    cert_show_watermark = forms.BooleanField(required=False, label="Faint logo in the background")
-    # all layouts
-    field_order = forms.CharField(required=False, max_length=200, label="Order of the document fields (comma separated keys)",
-                                  help_text="e.g. birth_date,birth_place,sex. Used on forms and printouts.")
+    background = forms.ImageField(
+        required=False, label="Import background image (PNG or JPG, up to 5 MB)",
+        widget=forms.FileInput(attrs={"accept": "image/png,image/jpeg"}),
+        help_text="Card front: 1011 x 638 px. A4 letter: 2480 x 3508 px. "
+                  "It replaces the built-in header and decoration.")
+    remove_background = forms.BooleanField(required=False, label="Remove the imported background")
 
     CARD_ONLY = ("card_style", "front_fields", "show_dates", "back_text")
     LETTER_ONLY = ("letter_subtitle", "show_photo", "signature_label", "font_size", "qr_side")
-    CERT_ONLY = ("cert_head_so", "cert_sub_so", "cert_head_en", "cert_sub_en", "cert_title_so", "cert_title_en",
-                 "cert_name_label", "cert_number_label", "cert_date_label", "cert_sig_so", "cert_sig_en",
-                 "cert_show_stamp", "cert_stamp_top", "cert_stamp_bottom", "cert_show_watermark")
 
     def __init__(self, doc_type, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if doc_type.layout == "card":
-            drop = self.LETTER_ONLY + self.CERT_ONLY
-        elif doc_type.layout == "certificate":
-            drop = self.CARD_ONLY + self.LETTER_ONLY + ("title_text", "subtitle_text")
-        else:
-            drop = self.CARD_ONLY + self.CERT_ONLY
+        drop = self.LETTER_ONLY if doc_type.layout == "card" else self.CARD_ONLY
         for name in drop:
             del self.fields[name]
         from documents.render import cfg
         current = cfg(doc_type)
         for name, field in self.fields.items():
-            value = current.get(name)
-            if name == "field_order":
-                value = ",".join(value or [])
-            field.initial = value
+            field.initial = current.get(name)
 
     def clean_accent_color(self):
         value = self.cleaned_data.get("accent_color", "").strip()
@@ -159,17 +124,15 @@ class DesignForm(forms.Form):
             raise forms.ValidationError("Use a hex colour like #0b5d3b.")
         return value
 
+    def clean_background(self):
+        f = self.cleaned_data.get("background")
+        if f and f.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("The image must be 5 MB or smaller.")
+        return f
+
     def config(self):
-        out = {}
-        for k, v in self.cleaned_data.items():
-            if v in ("", None):
-                continue
-            if k == "field_order":
-                v = [s.strip() for s in v.split(",") if s.strip()]
-            elif isinstance(v, str):
-                v = v.replace("\r\n", "\n").strip()
-            out[k] = v
-        return out
+        skip = ("background", "remove_background")
+        return {k: v for k, v in self.cleaned_data.items() if k not in skip and v not in ("", None)}
 
 
 class LegacyForm(DocumentForm):

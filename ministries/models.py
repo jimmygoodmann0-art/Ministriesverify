@@ -10,10 +10,6 @@ class Ministry(models.Model):
                                      help_text="Hex colour used on cards and letters, e.g. #0b5d3b")
     signatory_title = models.CharField(max_length=150, blank=True,
                                        help_text="Shown under the approval line on letters, e.g. Director General")
-    signature_image = models.ImageField(upload_to="logos/", blank=True,
-                                        help_text="Optional scan of the signatory's signature (PNG with transparent background works best). Printed on certificates.")
-    stamp_image = models.ImageField(upload_to="logos/", blank=True,
-                                    help_text="Optional round official stamp image. If blank, a generated stamp is drawn.")
     contact_info = models.CharField(max_length=200, blank=True,
                                     help_text="Shown on the public verify page, e.g. phone or email for questions")
     is_active = models.BooleanField(default=True)
