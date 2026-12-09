@@ -1,5 +1,6 @@
 import hashlib
 import re
+import secrets
 from pathlib import Path
 
 from django.http import Http404, HttpResponse, JsonResponse
@@ -7,7 +8,10 @@ from django.templatetags.static import static
 from django.shortcuts import redirect, render
 from django_ratelimit.decorators import ratelimit
 
-from documents.models import Document
+from django.contrib.auth import get_user_model
+from django.shortcuts import get_object_or_404
+
+from documents.models import Document, DocumentType
 from documents.signing import check_code, make_token, normalize_short, parse_token
 from .i18n import STRINGS, get_lang
 from .models import Report, ScanLog
@@ -38,7 +42,13 @@ def _result(request, state, doc=None, message="", token="", status=200):
         "security_code": check_code(doc) if doc else "",
         "brand": _brand(doc),
         "cert": _cert(doc),
+        "deceased_on": _fmt_iso((doc.data or {}).get("deceased_on")) if doc else "",
     }, status=status)
+
+
+def _fmt_iso(value):
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", str(value or ""))
+    return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else ""
 
 
 def _cert(doc):
@@ -240,3 +250,70 @@ def signing_certificate(request):
     resp = HttpResponse(pem, content_type="application/x-pem-file")
     resp["Content-Disposition"] = 'attachment; filename="document-signing-certificate.pem"'
     return resp
+
+
+# ---------- online applications (public) ----------
+TRACK_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def _applications_user():
+    """Owner of applications that came in from the public: an inactive account that cannot sign in."""
+    User = get_user_model()
+    user, created = User.objects.get_or_create(username="online-applications", defaults={"is_active": False})
+    if created:
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+    return user
+
+
+def _apply_types():
+    return (DocumentType.objects.filter(layout_config__public_apply=True, ministry__is_active=True)
+            .select_related("ministry").order_by("ministry__name", "name"))
+
+
+@ratelimit(key="ip", rate="30/m", block=True)
+def apply_home(request):
+    return _page(request, "verify/apply_home.html", {"types": _apply_types()})
+
+
+@ratelimit(key="ip", rate="8/h", method="POST", block=True)
+def apply_form(request, type_id):
+    from .forms import PublicApplyForm
+    dt = get_object_or_404(_apply_types(), pk=type_id)
+    form = PublicApplyForm(dt, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        tracking = "APP-" + "".join(secrets.choice(TRACK_ALPHABET) for _ in range(8))
+        data = form.build_data()
+        data.update(tracking_no=tracking, online_application="received")
+        doc = Document.objects.create(ministry=dt.ministry, doc_type=dt, created_by=_applications_user(),
+                                      holder_name=form.cleaned_data["holder_name"], data=data)
+        from portal.models import AuditLog
+        AuditLog.objects.create(user=None, action="application", document=doc, detail=tracking,
+                                ip=request.META.get("REMOTE_ADDR") or None)
+        return _page(request, "verify/apply_done.html", {"doc_type": dt, "tracking": tracking})
+    return _page(request, "verify/apply_form.html", {"form": form, "doc_type": dt})
+
+
+@ratelimit(key="ip", rate="20/m", block=True)
+def track(request):
+    code = request.GET.get("code", "").strip().upper()
+    ctx = {"code": code}
+    if code:
+        doc = (Document.objects.filter(data__tracking_no=code).select_related("ministry", "doc_type").first())
+        if doc is None:
+            ctx["state"] = "notfound"
+        else:
+            app = (doc.data or {}).get("online_application", "")
+            if doc.status == Document.Status.REVOKED:
+                ctx["state"] = "cancelled"
+            elif doc.status in (Document.Status.ACTIVE, Document.Status.SUPERSEDED):
+                ctx["state"] = "ready"
+            elif app == "rejected":
+                ctx["state"] = "rejected"
+                ctx["note"] = (doc.data or {}).get("application_note", "")
+            elif app == "received":
+                ctx["state"] = "received"
+            else:
+                ctx["state"] = "preparing"
+            ctx["doc"] = doc
+    return _page(request, "verify/track.html", ctx)

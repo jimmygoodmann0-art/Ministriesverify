@@ -21,7 +21,7 @@ SLUG = "garowe-local-government"
 AWQAAF_SLUG = "ministry-of-endowments"
 LOGO = Path(__file__).resolve().parents[3] / "ministries" / "seed_assets" / "garowe_logo.png"
 OLD_SIGNATORY = "Diiwaangeliyaha Dhalashada / Civil Registrar"  # default of the first seed version
-SEED_VERSION = 3
+SEED_VERSION = 5
 
 HEADER = {
     "style": "certificate",
@@ -52,7 +52,7 @@ def _f(label, kind="text", required=True):
     return {"type": kind, "label": label, "required": required}
 
 
-def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=None, version=SEED_VERSION):
+def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=None, version=SEED_VERSION, apply=True):
     number_label = "Licence No." if validity else "Registration No."
     fields = {**fields,
               "registration_no": _f(f"{number_label} (assigned automatically when approved)", required=False),
@@ -61,7 +61,7 @@ def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=No
         name=name, layout="letter", validity_days=validity, fields_schema=fields,
         layout_config={**(header or HEADER), "title_so": so, "title_en": en, "rows": rows,
                        "auto_number": {"key": "registration_no", "prefix": prefix},
-                       "duplicate_keys": dup_keys, "seed_version": version})
+                       "duplicate_keys": dup_keys, "public_apply": apply, "seed_version": version})
 
 
 TYPES = [
@@ -79,12 +79,14 @@ TYPES = [
           {"date_of_death": _f("Date of death", "date"), "place_of_death": _f("Place of death"),
            "dob": _f("Date of birth", "date", required=False), "sex": _f("Sex (Lab or Dheddig)"),
            "father_name": _f("Father's name", required=False),
-           "informant_name": _f("Name of person reporting the death")},
+           "informant_name": _f("Name of person reporting the death"),
+           "birth_certificate_no": _f("Birth certificate registration No. (marks the birth record as deceased)",
+                                     required=False)},
           [["Magaca Dhintay", "@name"], ["Taariikhda Dhimashada", "date_of_death"],
            ["Goobta Dhimashada", "place_of_death"], ["Taariikhda Dhalashada", "dob"], ["Jinsiga", "sex"],
            ["Magaca Aabbaha", "father_name"], ["Soo Wargeliyaha", "informant_name"],
            ["Diiwaangelinta No.", "registration_no"]],
-          "GAR-DC", ["date_of_death", "dob"]),
+          "GAR-DC", ["date_of_death", "dob"], apply=False),
     _type("Business Licence", "Shatiga Ganacsiga", "Business Licence",
           {"owner_name": _f("Owner's full name"), "business_type": _f("Type of business"),
            "address": _f("Business address"), "district": _f("Neighbourhood / district")},
@@ -117,12 +119,14 @@ TYPES = [
 AWQAAF_TYPES = [
     _type("Marriage Certificate", "Shahaadada Guurka", "Marriage Certificate",
           {"bride_name": _f("Name of the wife, Magaca Marwada"), "marriage_date": _f("Date of marriage", "date"),
-           "place_of_marriage": _f("Place of marriage"), "witness_1": _f("Witness 1", required=False),
+           "place_of_marriage": _f("Place of marriage"),
+           "groom_birth_no": _f("Husband's birth certificate No. (links the records)", required=False),
+           "bride_birth_no": _f("Wife's birth certificate No. (links the records)", required=False), "witness_1": _f("Witness 1", required=False),
            "witness_2": _f("Witness 2", required=False)},
           [["Magaca Mudanaha", "@name"], ["Magaca Marwada", "bride_name"], ["Taariikhda Guurka", "marriage_date"],
            ["Goobta Guurka", "place_of_marriage"], ["Marqaatiga 1", "witness_1"], ["Marqaatiga 2", "witness_2"],
            ["Diiwaangelinta No.", "registration_no"]],
-          "AWQ-MC", ["bride_name", "marriage_date"], header=HEADER_AWQAAF, version=4),
+          "AWQ-MC", ["bride_name", "marriage_date"], header=HEADER_AWQAAF, apply=False),
 ]
 
 
@@ -179,9 +183,14 @@ class Command(BaseCommand):
             if made:
                 self.stdout.write(f"Created document type: {name}: {spec['name']}")
             elif (dt.layout_config or {}).get("seed_version", 1) < spec["layout_config"]["seed_version"]:
-                # upgrade a type made by an older seed: new seed values win, other saved keys are kept
-                dt.layout_config = {**(dt.layout_config or {}), **spec["layout_config"]}
-                dt.fields_schema = {**(dt.fields_schema or {}), **spec["fields_schema"]}
+                old_version = (dt.layout_config or {}).get("seed_version", 1)
+                if old_version < 3:  # very first versions: new seed values win
+                    dt.layout_config = {**(dt.layout_config or {}), **spec["layout_config"]}
+                    dt.fields_schema = {**(dt.fields_schema or {}), **spec["fields_schema"]}
+                else:  # later: only ADD what is new; anything staff changed stays as they set it
+                    dt.layout_config = {**spec["layout_config"], **(dt.layout_config or {}),
+                                        "seed_version": spec["layout_config"]["seed_version"]}
+                    dt.fields_schema = {**spec["fields_schema"], **(dt.fields_schema or {})}
                 dt.save(update_fields=["layout_config", "fields_schema"])
                 self.stdout.write(f"Upgraded document type: {spec['name']}")
         return ministry

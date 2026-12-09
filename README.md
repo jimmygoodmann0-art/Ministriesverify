@@ -117,3 +117,11 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Notify the family**: store `contact_phone` (with country code) and use Send by WhatsApp / SMS on an issued document. It opens WhatsApp or the SMS app with the verification link ready to send; nothing is sent automatically.
 - **Printing**: select certificates in Documents and choose Print certificates (A4) or (A5).
 - **Old registers**: use Import (CSV) on a document type, or Register old paper for existing certificates.
+
+### Registry tools, part 2
+- **Online applications**: types with `layout_config.public_apply = true` (Birth, Business Licence, Building Permit, Market Stall, Residency Letter) can be applied for at `/apply/`. The applicant gets a tracking number (`APP-XXXXXXXX`) and follows it at `/track/`. Staff review them under **Online applications** in the portal: accept (becomes a normal draft; a different person must approve) or reject with a reason the applicant sees. Public applications are stored as draft documents owned by an inactive account called `online-applications`, can never be approved before staff accept them, and are rate limited with a hidden spam field. Marriage and Death certificates are not open to the public.
+- **Expiring soon**: lists documents expiring within 15 to 180 days (and ones that expired in the last 30), with WhatsApp/SMS reminders and a bulk "Create renewals" button.
+- **Linked records**: a Death Certificate with `birth_certificate_no` marks that birth record "deceased" (shown on the public verify page); revoking the death certificate removes the mark. Marriage Certificates can carry the spouses' birth numbers. The portal shows linked records on each document.
+- **Security** (admins): sign-ins from a new browser, failed sign-ins by address (super admin), audit log CSV download, and the paper-serial list. Record the number printed on the security paper on each document's page; a serial cannot be used twice.
+- **Somali portal**: English | Soomaali switch at the bottom right of every portal page. Unlisted text stays English; add more in `portal/lang.py`. Please have a Somali speaker review it.
+- No database tables were added. Everything is stored in existing records, so no migration is needed.

@@ -1,0 +1,10 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card"><div class="body" style="text-align:center">
+  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Codsigaaga waa la helay{% else %}Application received{% endif %}</h1>
+  <p>{% if lang == "so" %}Lambarkaaga la socodka:{% else %}Your tracking number:{% endif %}</p>
+  <p style="font-size:1.8rem;font-weight:700;letter-spacing:.06em">{{ tracking }}</p>
+  <p class="note">{% if lang == "so" %}Kaydso lambarkan. Isticmaal si aad u aragto xaaladda codsigaaga.{% else %}Save this number. Use it to see where your application is.{% endif %}</p>
+  <a class="btn" href="{% url 'track' %}?code={{ tracking }}">{% if lang == "so" %}Eeg xaaladda{% else %}See status{% endif %}</a>
+</div></div>
+{% endblock %}

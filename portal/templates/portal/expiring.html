@@ -1,0 +1,33 @@
+{% extends "portal/base.html" %}
+{% block title %}Expiring soon{% endblock %}
+{% block content %}
+<h1>Expiring soon</h1>
+<form method="get" class="card row">
+  <label style="display:inline">Show documents expiring within</label>
+  <select name="days" style="width:auto">    <option value="15" {% if days == 15 %}selected{% endif %}>15 days</option>
+    <option value="30" {% if days == 30 %}selected{% endif %}>30 days</option>
+    <option value="60" {% if days == 60 %}selected{% endif %}>60 days</option>
+    <option value="90" {% if days == 90 %}selected{% endif %}>90 days</option>
+    <option value="180" {% if days == 180 %}selected{% endif %}>180 days</option>
+  </select>
+  <button class="btn">Show</button>
+</form>
+<form method="post" action="{% url 'portal:doc_bulk' %}">{% csrf_token %}
+<div class="card scroll"><table>
+  <tr><th></th><th>Holder</th><th>Type</th><th>Expires</th><th>Remind</th></tr>
+  {% for d, expired, share in rows %}
+  <tr>
+    <td><input type="checkbox" name="ids" value="{{ d.pk }}"></td>
+    <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
+    <td>{{ d.doc_type.name }}</td>
+    <td>{{ d.expires_at|date:"j M Y" }}{% if expired %} <span class="badge EXPIRED">EXPIRED</span>{% endif %}</td>
+    <td><a href="{{ share.whatsapp }}" target="_blank" rel="noopener">WhatsApp</a> · <a href="{{ share.sms }}">SMS</a></td>
+  </tr>
+  {% empty %}<tr><td colspan="5" class="mute">Nothing expiring in this period.</td></tr>{% endfor %}
+</table></div>
+<div class="row" style="margin-bottom:12px">
+  <button class="btn" name="action" value="renew" onclick="return confirm('Create a renewal draft for every selected document? Each old document stays valid until its renewal is approved.')">Create renewals for selected</button>
+</div>
+</form>
+<p class="mute">Reminders open WhatsApp or your SMS app with the message ready. They use the contact phone saved on the record.</p>
+{% endblock %}

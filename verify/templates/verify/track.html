@@ -1,0 +1,19 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card"><div class="body">
+  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Raadi codsigaaga{% else %}Track your application{% endif %}</h1>
+  <form method="get">
+    <input type="text" name="code" value="{{ code }}" placeholder="APP-XXXXXXXX" autocomplete="off" required>
+    <button>{% if lang == "so" %}Raadi{% else %}Check{% endif %}</button>
+  </form>
+  {% if state == "notfound" %}<p class="err">{% if lang == "so" %}Lambarkan lama helin. Hubi inuu sax yahay.{% else %}We could not find that number. Check it and try again.{% endif %}</p>
+  {% elif state %}
+    <p><strong>{{ doc.doc_type.name }}</strong> · {{ doc.ministry.name }}</p>
+    {% if state == "received" %}<p>{% if lang == "so" %}La helay. Xafiisku wali ma hubin.{% else %}Received. The office has not checked it yet.{% endif %}</p>
+    {% elif state == "preparing" %}<p>{% if lang == "so" %}La aqbalay. Waa la diyaarinayaa.{% else %}Accepted. The document is being prepared.{% endif %}</p>
+    {% elif state == "ready" %}<p><strong>{% if lang == "so" %}Waa diyaar. Kaalay xafiiska adigoo wata aqoonsigaaga.{% else %}Ready. Collect it at the office and bring your ID.{% endif %}</strong></p>
+    {% elif state == "rejected" %}<p class="err"><strong>{% if lang == "so" %}Lama aqbalin.{% else %}Not accepted.{% endif %}</strong> {{ note }}</p>
+    {% elif state == "cancelled" %}<p class="err">{% if lang == "so" %}Dukumeentigan waa la joojiyay. La xiriir xafiiska.{% else %}This document was cancelled. Contact the office.{% endif %}</p>{% endif %}
+  {% endif %}
+</div></div>
+{% endblock %}

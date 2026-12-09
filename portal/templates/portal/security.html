@@ -1,0 +1,30 @@
+{% extends "portal/base.html" %}
+{% block title %}Security{% endblock %}
+{% block content %}
+<h1>Security</h1>
+{% if is_super %}
+<div class="card"><h2>Sign-ins from a new device (last 30 days)</h2>
+  <p class="mute">The first time an account is used from a browser it has not used before. If it was not the account owner, change the password and ask them to turn on two-factor login.</p>
+  <div class="scroll"><table>
+  {% for a in new_devices %}<tr><td class="mute">{{ a.at|date:"j M Y H:i" }}</td><td>{{ a.user.get_username|default:"-" }}</td><td class="mute">{{ a.ip }}</td><td class="mute">{{ a.detail }}</td></tr>
+  {% empty %}<tr><td class="mute">None.</td></tr>{% endfor %}
+  </table></div></div>
+<div class="card"><h2>Failed sign-ins (last 7 days), by address</h2><table>
+  {% for f in failed %}<tr><td>{{ f.ip|default:"unknown" }}</td><td>{{ f.n }} attempts</td></tr>{% empty %}<tr><td class="mute">None.</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+<div class="card"><h2>Download the audit log</h2>
+  <form method="get" action="{% url 'portal:audit_export' %}" class="row">
+    <label style="display:inline">From</label><input type="date" name="from" style="width:auto">
+    <label style="display:inline">To</label><input type="date" name="to" style="width:auto">
+    <button class="btn">Download CSV</button>
+  </form>
+  <p class="mute">Every create, approve, revoke, download, print and sign-in action with who did it and when. Blank dates mean the last 30 days.</p>
+</div>
+<div class="card"><h2>Paper serials recorded</h2>
+  <p class="mute">Matches certificates to the numbered security paper they were printed on. Record the serial on each document's page.</p>
+  <div class="scroll"><table>
+  {% for d in serials %}<tr><td><code>{{ d.data.paper_serial }}</code></td><td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td><td class="mute">{{ d.doc_type.name }}</td><td class="mute">{{ d.issued_at|date:"j M Y" }}</td></tr>
+  {% empty %}<tr><td class="mute">No serials recorded yet.</td></tr>{% endfor %}
+  </table></div></div>
+{% endblock %}

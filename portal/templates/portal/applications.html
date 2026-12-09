@@ -1,0 +1,24 @@
+{% extends "portal/base.html" %}
+{% block title %}Online applications{% endblock %}
+{% block content %}
+<h1>Online applications</h1>
+<p class="mute">Applications sent by the public. Check them against the papers the applicant brings, then accept or reject.
+  Accepted applications become normal drafts, and a different person approves them.</p>
+{% for d, dups in rows %}
+<div class="card">
+  <h2>{{ d.holder_name }} <span class="mute">· {{ d.doc_type.name }} · {{ d.ministry.name }}</span></h2>
+  <dl>
+    <dt>Tracking number</dt><dd><code>{{ d.data.tracking_no }}</code></dd>
+    {% for k, v in d.data.items %}{% if k != "tracking_no" and k != "online_application" %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endif %}{% endfor %}
+    <dt>Received</dt><dd>{{ d.created_at|date:"j M Y H:i" }}</dd>
+  </dl>
+  {% if dups %}<p class="err"><strong>Possible duplicate:</strong>
+    {% for x in dups %}<a href="{% url 'portal:doc_detail' x.pk %}" target="_blank">{{ x.holder_name }} (#{{ x.pk }})</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  <form method="post" action="{% url 'portal:application_decide' d.pk %}" class="row">{% csrf_token %}
+    <button class="btn" name="decision" value="accept">Accept</button>
+    <input type="text" name="note" maxlength="200" placeholder="Reason, if rejecting (the applicant will see it)" style="flex:1;min-width:200px">
+    <button class="btn danger" name="decision" value="reject">Reject</button>
+  </form>
+</div>
+{% empty %}<div class="card"><p class="mute">No applications waiting.</p></div>{% endfor %}
+{% endblock %}

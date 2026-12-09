@@ -40,6 +40,7 @@ from django_ratelimit.decorators import ratelimit
 from documents.imaging import placeholder_photo_bytes
 from documents.models import Document, DocumentType, StoredFile
 from documents.duplicates import find_duplicates, signature as duplicate_signature
+from documents.links import linked_records
 from documents.render import build_label_sheet_pdf, build_pdf, build_print_pdf, build_sheet_pdf
 from documents.signing import check_code, short_code_for
 from ministries.models import Ministry
@@ -51,6 +52,7 @@ from .forms import DesignForm, DocumentForm, LegacyForm, RevokeForm
 from .middleware import required_for
 from .backup import make_backup
 from .models import AuditLog, TotpDevice
+from django.db.models import Q
 
 
 def _audit(request, action, doc=None, detail=""):
@@ -153,7 +155,7 @@ def doc_edit(request, pk):
             return render(request, "portal/doc_form.html", {"form": form, "doc_type": doc.doc_type,
                                                             "editing": True, "doc": doc, "duplicates": dups})
         doc.holder_name = form.cleaned_data["holder_name"]
-        keep = {k: doc.data[k] for k in ("copy_no",) if doc.data and k in doc.data}  # not a form field
+        keep = {k: doc.data[k] for k in KEEP_KEYS if doc.data and k in doc.data}  # not form fields
         doc.data = {**form.build_data(), **keep}
         if form.cleaned_data.get("photo"):
             doc.photo = form.cleaned_data["photo"]
@@ -184,6 +186,11 @@ def doc_detail(request, pk):
                         and not doc.replacements.filter(status=Document.Status.DRAFT).exists()),
         "replacements": doc.replacements.all(),
         "share": _share_links(doc),
+        "linked": linked_records(doc, visible_documents(user)),
+        "deceased_on": (doc.data or {}).get("deceased_on", ""),
+        "paper_serial": (doc.data or {}).get("paper_serial", ""),
+        "can_serial": doc.status == Document.Status.ACTIVE and has_role(user, doc.ministry_id, "issuer"),
+        "app_state": (doc.data or {}).get("online_application", ""),
         "security_code": check_code(doc) if doc.status != Document.Status.DRAFT else "",
         "scan_count": doc.scans.count(),
         "audit": doc.audit.select_related("user")[:15],
@@ -414,6 +421,25 @@ def doc_bulk(request):
         resp["Content-Disposition"] = 'attachment; filename="card-sheet.pdf"'
         return resp
 
+    if action == "renew":
+        ok = skipped = 0
+        for d in docs:
+            if (d.status != Document.Status.ACTIVE or not has_role(request.user, d.ministry_id, "issuer")
+                    or d.replacements.filter(status=Document.Status.DRAFT).exists()):
+                skipped += 1
+                continue
+            new = Document.objects.create(
+                ministry=d.ministry, doc_type=d.doc_type, holder_name=d.holder_name, data=_replacement_data(d),
+                photo=d.photo.name if d.photo else "", created_by=request.user, replaces=d)
+            _audit(request, "reissue_started", new, f"renewal of document {d.pk} (bulk)")
+            ok += 1
+        if ok:
+            messages.success(request, f"{ok} renewal drafts created. An approver can approve them in one go; "
+                                      "each old document stays valid until its renewal is approved.")
+        if skipped:
+            messages.warning(request, f"{skipped} skipped (not issued, no issuer role, or a renewal is already waiting).")
+        return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+
     if action in ("print_a4", "print_a5"):
         certs = [d for d in docs if d.effective_status == "VALID" and d.doc_type.layout == "letter"
                  and (d.doc_type.layout_config or {}).get("style") == "certificate" and not d.is_legacy]
@@ -577,6 +603,23 @@ def registry(request):
 
 
 # ---------- reissue / renewal ----------
+KEEP_KEYS = ("copy_no", "tracking_no", "online_application", "application_note", "accepted_by",
+             "deceased_on", "death_doc", "paper_serial")
+NOT_COPIED = ("tracking_no", "online_application", "application_note", "accepted_by", "paper_serial")
+
+
+def _replacement_data(old, duplicate=False):
+    """Data for a replacement draft: same record; a duplicate copy is marked, a renewal is a fresh original."""
+    data = {k: v for k, v in (old.data or {}).items() if k not in NOT_COPIED}
+    if duplicate:  # lost certificate: same record and number, marked "Duplicate copy No. N"
+        try:
+            data["copy_no"] = str(int(data.get("copy_no") or 1) + 1)
+        except (TypeError, ValueError):
+            data["copy_no"] = "2"
+    else:
+        data.pop("copy_no", None)
+    return data
+
 @staff_required
 @require_POST
 def doc_reissue(request, pk):
@@ -590,15 +633,8 @@ def doc_reissue(request, pk):
     if pending:
         messages.warning(request, "A replacement is already waiting for approval.")
         return redirect("portal:doc_detail", pk=pending.pk)
-    data = dict(old.data or {})
     duplicate = request.POST.get("kind") == "duplicate"
-    if duplicate:  # lost certificate: same record and number, marked "Duplicate copy No. N"
-        try:
-            data["copy_no"] = str(int(data.get("copy_no") or 1) + 1)
-        except (TypeError, ValueError):
-            data["copy_no"] = "2"
-    else:
-        data.pop("copy_no", None)  # renewal or correction is a fresh original
+    data = _replacement_data(old, duplicate)
     new = Document.objects.create(
         ministry=old.ministry, doc_type=old.doc_type, holder_name=old.holder_name, data=data,
         photo=old.photo.name if old.photo else "", created_by=request.user, replaces=old)
@@ -1019,3 +1055,140 @@ def backup_cron(request):
     AuditLog.objects.create(user=None, action="backup_cron", detail="scheduled download",
                             ip=request.META.get("REMOTE_ADDR"))
     return _gz_response(make_backup())
+
+
+# ---------- online applications from the public ----------
+@staff_required
+def applications(request):
+    docs = (visible_documents(request.user)
+            .filter(doc_type__in=_issuer_types(request.user), status=Document.Status.DRAFT,
+                    data__online_application="received").order_by("created_at"))
+    rows = [(d, find_duplicates(d.doc_type, d.holder_name, d.data or {}, exclude_ids=(d.pk,)))
+            for d in docs[:100]]
+    return render(request, "portal/applications.html", {"rows": rows})
+
+
+@staff_required
+@require_POST
+def application_decide(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not has_role(request.user, doc.ministry_id, "issuer"):
+        raise PermissionDenied
+    if doc.status != Document.Status.DRAFT or (doc.data or {}).get("online_application") != "received":
+        messages.warning(request, "This application was already handled.")
+        return redirect("portal:applications")
+    decision, note = request.POST.get("decision"), request.POST.get("note", "").strip()[:200]
+    data = dict(doc.data or {})
+    if decision == "accept":
+        data["online_application"] = "accepted"
+        data["accepted_by"] = request.user.pk
+        doc.data = data
+        doc.save(update_fields=["data"])
+        _audit(request, "app_accepted", doc, data.get("tracking_no", ""))
+        messages.success(request, "Accepted. Check the details, then a different approver approves and issues it.")
+        return redirect("portal:doc_detail", pk=doc.pk)
+    if decision == "reject":
+        if not note:
+            messages.error(request, "Write a short reason; the applicant sees it when they track the application.")
+            return redirect("portal:applications")
+        data["online_application"] = "rejected"
+        data["application_note"] = note
+        doc.data = data
+        doc.save(update_fields=["data"])
+        _audit(request, "app_rejected", doc, note)
+        messages.success(request, "Application rejected. The applicant will see your reason.")
+    return redirect("portal:applications")
+
+
+# ---------- renewals ----------
+def _renewal_share(doc):
+    raw = str((doc.data or {}).get("contact_phone", "")).strip()
+    phone = re.sub(r"\D", "", raw)
+    if raw.startswith("00"):
+        phone = phone[2:]
+    text = quote(f"{doc.doc_type.name}: {doc.holder_name}. Wuxuu dhacayaa / Expires "
+                 f"{doc.expires_at:%d/%m/%Y}. Fadlan cusbooneysii / Please renew.")
+    return {"whatsapp": f"https://wa.me/{phone}?text={text}", "sms": f"sms:{'+' + phone if phone else ''}?body={text}"}
+
+
+@staff_required
+def expiring(request):
+    try:
+        days = max(1, min(int(request.GET.get("days") or 30), 365))
+    except ValueError:
+        days = 30
+    now = timezone.now()
+    docs = (visible_documents(request.user)
+            .filter(status=Document.Status.ACTIVE, expires_at__gte=now - timedelta(days=30),
+                    expires_at__lte=now + timedelta(days=days))
+            .exclude(replacements__status=Document.Status.DRAFT).order_by("expires_at"))
+    rows = [(d, d.expires_at < now, _renewal_share(d)) for d in docs[:300]]
+    return render(request, "portal/expiring.html", {"rows": rows, "days": days})
+
+
+# ---------- security ----------
+def _is_admin_somewhere(user):
+    return user.is_superuser or bool(ministry_ids(user, "admin"))
+
+
+@staff_required
+def security(request):
+    if not _is_admin_somewhere(request.user):
+        raise PermissionDenied
+    now = timezone.now()
+    ctx = {"is_super": request.user.is_superuser}
+    if request.user.is_superuser:
+        ctx["new_devices"] = (AuditLog.objects.filter(action="login_new_device", at__gte=now - timedelta(days=30))
+                              .select_related("user")[:50])
+        ctx["failed"] = (AuditLog.objects.filter(action="login_failed", at__gte=now - timedelta(days=7))
+                         .values("ip").annotate(n=Count("id")).order_by("-n")[:15])
+    admin_ids = ministry_ids(request.user, "admin")
+    ctx["serials"] = (visible_documents(request.user).filter(ministry_id__in=admin_ids)
+                      .filter(data__has_key="paper_serial")
+                      .order_by("-issued_at")[:50])
+    return render(request, "portal/security.html", ctx)
+
+
+@staff_required
+def audit_export(request):
+    if not _is_admin_somewhere(request.user):
+        raise PermissionDenied
+    start = parse_date(request.GET.get("from", "")) or (timezone.localdate() - timedelta(days=30))
+    end = parse_date(request.GET.get("to", "")) or timezone.localdate()
+    def day_start(d):
+        return timezone.make_aware(dt_mod.datetime.combine(d, dt_mod.time.min))
+    qs = AuditLog.objects.filter(at__gte=day_start(start), at__lt=day_start(end + timedelta(days=1)))
+    if not request.user.is_superuser:
+        qs = qs.filter(document__ministry_id__in=ministry_ids(request.user, "admin"))
+    qs = qs.select_related("user", "document", "document__ministry").order_by("at")
+    resp = HttpResponse(content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="audit-{start}-to-{end}.csv"'
+    w = csv.writer(resp)
+    w.writerow(["time", "user", "action", "ministry", "document id", "holder", "detail", "ip"])
+    for a in qs[:50000]:
+        d = a.document
+        w.writerow([_cell(x) for x in (a.at.strftime("%Y-%m-%d %H:%M:%S"), a.user.get_username() if a.user else "",
+                                       a.action, d.ministry.name if d else "", d.pk if d else "",
+                                       d.holder_name if d else "", a.detail, a.ip or "")])
+    _audit(request, "audit_exported", None, f"{start} to {end}")
+    return resp
+
+
+@staff_required
+@require_POST
+def doc_serial(request, pk):
+    """Record the number pre-printed on the security paper this certificate was printed on."""
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not has_role(request.user, doc.ministry_id, "issuer") or doc.status != Document.Status.ACTIVE:
+        raise PermissionDenied
+    serial = request.POST.get("serial", "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9-]{3,40}", serial):
+        messages.error(request, "Use letters, numbers and dashes only, 3 to 40 characters.")
+    elif Document.objects.filter(ministry=doc.ministry, data__paper_serial=serial).exclude(pk=doc.pk).exists():
+        messages.error(request, "That paper serial is already recorded on another document. Check the stock.")
+    else:
+        doc.data = {**(doc.data or {}), "paper_serial": serial}
+        doc.save(update_fields=["data"])
+        _audit(request, "serial_recorded", doc, serial)
+        messages.success(request, "Paper serial recorded.")
+    return redirect("portal:doc_detail", pk=doc.pk)

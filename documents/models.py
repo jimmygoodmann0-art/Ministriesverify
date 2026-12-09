@@ -102,6 +102,13 @@ class Document(models.Model):
             raise ValidationError("Only drafts can be approved.")
         if approver.pk == self.created_by_id and not allow_self:
             raise ValidationError("The approver must be a different person than the issuer.")
+        app = (self.data or {}).get("online_application")  # public applications need staff review first
+        if app == "received":
+            raise ValidationError("This online application must be accepted by staff first.")
+        if app == "rejected":
+            raise ValidationError("This online application was rejected.")
+        if (self.data or {}).get("accepted_by") and str(self.data["accepted_by"]) == str(approver.pk) and not allow_self:
+            raise ValidationError("The person who accepted the application cannot also approve it.")
         now = timezone.now()
         self.approved_by = approver
         if self.is_legacy and self.issued_at:
@@ -128,6 +135,8 @@ class Document(models.Model):
                 old.status = self.Status.SUPERSEDED  # the old card now says "replaced by a newer version"
                 old.save(update_fields=["status"])
             attach_pdf(self)  # renders the PDF with the QR and stores its SHA-256
+            from .links import on_issued
+            on_issued(self)  # e.g. a death certificate marks the linked birth record
             from api.webhooks import emit
             emit("document.issued", self)
             if superseded:
@@ -139,6 +148,8 @@ class Document(models.Model):
         self.status = self.Status.REVOKED
         self.save(update_fields=["status"])
         Revocation.objects.create(document=self, revoked_by=by, reason=reason)
+        from .links import on_revoked
+        on_revoked(self)
         from api.webhooks import emit
         emit("document.revoked", self, {"reason": reason})
 

@@ -1,0 +1,16 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card"><div class="body">
+  <h1 style="font-size:1.3rem;margin-top:0">{{ doc_type.name }}</h1>
+  <p class="note" style="text-align:left;margin-top:0">{{ doc_type.ministry.name }}</p>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for f in form %}
+      {% if f.name == "website" %}<div style="position:absolute;left:-9999px" aria-hidden="true"><label>{{ f.label }}</label>{{ f }}</div>
+      {% else %}<label for="{{ f.id_for_label }}" style="display:block;margin-top:12px;font-size:.85rem">{{ f.label }}{% if not f.field.required %} ({% if lang == "so" %}ikhtiyaari{% else %}optional{% endif %}){% endif %}</label>{{ f }}{{ f.errors }}{% endif %}
+    {% endfor %}
+    <button>{% if lang == "so" %}Dir codsiga{% else %}Send application{% endif %}</button>
+  </form>
+  <p class="note">{% if lang == "so" %}Dirista foomkan ma aha dukumeenti la bixiyay. Xafiisku wuu hubin doonaa.{% else %}Sending this form does not issue a document. The office will check it first.{% endif %}</p>
+</div></div>
+{% endblock %}

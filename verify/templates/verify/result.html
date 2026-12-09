@@ -64,6 +64,7 @@
         <div class="sig">{% if cert.approver %}<em>{{ cert.approver }}</em>{% endif %}{% if cert.signatory %}<b>{{ cert.signatory.0 }}</b>{% if cert.signatory|length > 1 %}<i>{{ cert.signatory.1 }}</i>{% endif %}{% endif %}</div>
       </div>
       <div class="c-code">{{ t.security_code }}: <strong>{{ security_code }}</strong> &middot; {{ doc.ministry.name }}{% if doc.expires_at %} &middot; {{ t.expires }}: {{ doc.expires_at|date:"j M Y" }}{% endif %}</div>
+      {% if deceased_on %}<div class="c-code" style="color:#9b1c1c"><strong>HOLDER RECORDED AS DECEASED: {{ deceased_on }}</strong></div>{% endif %}
       {% if cert.copy_no %}<div class="c-code" style="color:#9b1c1c"><strong>DUPLICATE COPY No. {{ cert.copy_no }} | NUSKHAD LABAAD</strong></div>{% endif %}
     </div>
     <div class="below">
@@ -90,6 +91,7 @@
       <dt>{{ t.security_code }}</dt><dd><strong>{{ security_code }}</strong></dd>
       <dt>{{ t.expires }}</dt><dd>{% if doc.expires_at %}{{ doc.expires_at|date:"j M Y" }}{% else %}{{ t.no_expiry }}{% endif %}</dd>
     </dl>
+    {% if deceased_on %}<p class="err"><strong>Holder recorded as deceased: {{ deceased_on }}</strong></p>{% endif %}
     {% if doc.is_legacy %}<p class="note">{{ t.legacy_note }}</p>{% endif %}
     {% if state == "SUPERSEDED" %}<p class="err"><strong>{{ t.superseded_note }}</strong></p>{% endif %}
     <p class="note">{{ t.check_note }}</p>

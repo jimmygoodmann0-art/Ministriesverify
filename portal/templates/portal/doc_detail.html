@@ -50,6 +50,13 @@
 </div>
 
 {% if share and not share.has_phone %}<p class="mute">No family phone number is saved on this record, so WhatsApp or SMS will ask you to choose the contact.</p>{% endif %}
+{% if deceased_on %}<div class="card" style="border-left:4px solid var(--bad-line)"><strong>Holder recorded as deceased</strong> on {{ deceased_on }} (from a linked death certificate).</div>{% endif %}
+{% if app_state %}<div class="card"><strong>Online application:</strong> {{ app_state }}{% if doc.data.tracking_no %} · tracking <code>{{ doc.data.tracking_no }}</code>{% endif %}</div>{% endif %}
+{% if linked %}<div class="card"><h2>Linked records</h2><ul>{% for label, other in linked %}<li>{{ label }}: <a href="{% url 'portal:doc_detail' other.pk %}">{{ other.holder_name }}</a> ({{ other.doc_type.name }}, {{ other.effective_status }})</li>{% endfor %}</ul></div>{% endif %}
+{% if can_serial %}<div class="card"><h2>Security paper</h2>
+  <form method="post" action="{% url 'portal:doc_serial' doc.pk %}" class="row">{% csrf_token %}
+    <input type="text" name="serial" value="{{ paper_serial }}" maxlength="40" placeholder="Serial number printed on the paper" style="flex:1;min-width:200px">
+    <button class="btn alt">Record paper serial</button></form></div>{% endif %}
 {% if link %}
 <div class="card"><h2>Verification link (encoded in the QR)</h2><code class="link">{{ link }}</code></div>
 {% endif %}
