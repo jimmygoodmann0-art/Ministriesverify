@@ -67,6 +67,7 @@ def _cert(doc):
                  if key == "@name" or key not in hidden],
         "place": k.get("issue_place") or "",
         "signatory": sig, "approver": approver,
+        "copy_no": str((doc.data or {}).get("copy_no") or "").strip()[:3],
     }
 
 

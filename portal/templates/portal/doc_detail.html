@@ -33,6 +33,14 @@
     <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}
       <button class="btn alt" onclick="return confirm('Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved.')">Reissue / renew</button></form>
   {% endif %}
+  {% if can_reissue %}
+    <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="duplicate">
+      <button class="btn alt" onclick="return confirm('Issue a duplicate copy (lost certificate)? Same details and number, marked DUPLICATE COPY. The old copy stops being valid when the new one is approved.')">Issue duplicate copy</button></form>
+  {% endif %}
+  {% if share %}
+    <a class="btn alt" href="{{ share.whatsapp }}" target="_blank" rel="noopener">Send by WhatsApp</a>
+    <a class="btn alt" href="{{ share.sms }}">Send by SMS</a>
+  {% endif %}
   {% if can_edit %}<a class="btn alt" href="{% url 'portal:doc_edit' doc.pk %}">Edit draft</a>{% endif %}
   {% if can_delete %}
     <form method="post" action="{% url 'portal:doc_delete' doc.pk %}">{% csrf_token %}
@@ -41,6 +49,7 @@
   {% if needs_other_approver %}<span class="mute">You created this draft, so a different approver must approve it.</span>{% endif %}
 </div>
 
+{% if share and not share.has_phone %}<p class="mute">No family phone number is saved on this record, so WhatsApp or SMS will ask you to choose the contact.</p>{% endif %}
 {% if link %}
 <div class="card"><h2>Verification link (encoded in the QR)</h2><code class="link">{{ link }}</code></div>
 {% endif %}

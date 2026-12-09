@@ -106,3 +106,14 @@ Every such action is recorded in the audit log with the user name. Create more s
 - Fields: full name (holder), date of birth, place of birth, sex, father, mother, registration number. The public verify page for Garowe birth certificates looks like the certificate. To keep fields off that public page (for example `father_name,mother_name,dob`), set "Hide on the public verification page" on the Design page; the printed PDF is unchanged.
 - The layout is a landscape A4 certificate (`layout_config.style = "certificate"`). Header lines, title, rows and stamp text can be changed in `layout_config`; accent colour and background are editable in the portal Design page.
 - The header (Puntland coat of arms, Ministry of Interior lines), issue place and stamp text come from `layout_config`; the signatory title (default "Duqa Degmada Garowe / Mayor of Garowe") is set on the ministry in `/admin/`.
+
+### Garowe features (registry tools)
+- **Document types** created by `seed_garowe`: Birth and Death certificates, Business Licence, Building Permit, Market Stall Permit, Residency Letter. Marriage Certificate is issued by a separate issuer, the **Ministry of Endowments and Religious Affairs**, with its own header, staff and signer (add its staff with `seed_garowe --ministry ministry-of-endowments --issuer USER ...` or in `/admin/`). Somali wording should be checked by a native speaker.
+- **Automatic numbers** (`layout_config.auto_number`): e.g. `GAR-BC-2026-000123`, assigned when a document is approved, restarting each year. A reissue keeps the old number.
+- **Duplicate warning** (`layout_config.duplicate_keys`): saving or importing a person with the same name and key fields shows a warning; staff can confirm it is a different person.
+- **Duplicate copy** button on an issued document: same record and number, printed as "DUPLICATE COPY No. N"; the previous copy shows REPLACED once the new one is approved.
+- **Fees**: optional `receipt_no` and `fee_paid` fields (not printed). Totals appear under Registry statistics.
+- **Registry statistics** (portal sidebar): issued per month by type, by staff, sex and place of birth, fees, public checks, with CSV download.
+- **Notify the family**: store `contact_phone` (with country code) and use Send by WhatsApp / SMS on an issued document. It opens WhatsApp or the SMS app with the verification link ready to send; nothing is sent automatically.
+- **Printing**: select certificates in Documents and choose Print certificates (A4) or (A5).
+- **Old registers**: use Import (CSV) on a document type, or Register old paper for existing certificates.

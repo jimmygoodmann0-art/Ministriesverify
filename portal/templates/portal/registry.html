@@ -1,0 +1,55 @@
+{% extends "portal/base.html" %}
+{% block title %}Registry statistics{% endblock %}
+{% block content %}
+<h1>Registry statistics <span class="mute">{{ year }}</span></h1>
+<form method="get" class="card row">
+  <select name="year" style="width:auto">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+  <button class="btn">Show</button>
+  <a class="btn alt" href="?year={{ year }}&csv=1">Download CSV</a>
+</form>
+
+<div class="grid">
+  <div class="stat"><b>{{ grand }}</b><span>Documents issued</span></div>
+  <div class="stat"><b>{{ scan_total }}</b><span>Public checks</span></div>
+  <div class="stat"><b>{{ open_reports }}</b><span>Open suspicious reports</span></div>
+  <div class="stat"><b>{{ revoked }}</b><span>Revoked</span></div>
+  <div class="stat"><b>{{ duplicates }}</b><span>Duplicate copies</span></div>
+  {% if fees %}<div class="stat"><b>{{ fee_total }}</b><span>Fees recorded</span></div>{% endif %}
+</div>
+
+<div class="card scroll"><h2>Issued per month</h2><table>
+  <tr><th>Type</th>{% for m in months %}<th>{{ m }}</th>{% endfor %}<th>Total</th></tr>
+  {% for name, cells, total in table %}<tr><td>{{ name }}</td>{% for n in cells %}<td>{{ n }}</td>{% endfor %}<td><b>{{ total }}</b></td></tr>
+  {% empty %}<tr><td class="mute">Nothing issued in {{ year }}.</td></tr>{% endfor %}
+  {% if table %}<tr><td><b>All</b></td>{% for n in month_totals %}<td><b>{{ n }}</b></td>{% endfor %}<td><b>{{ grand }}</b></td></tr>{% endif %}
+</table></div>
+
+<div class="card"><h2>By staff</h2>
+  <div class="scroll"><table>
+    <tr><th>Created by (issuers)</th><th>Documents</th></tr>
+    {% for i in by_issuer %}<tr><td>{{ i.created_by__username }}</td><td>{{ i.n }}</td></tr>{% empty %}<tr><td class="mute">None.</td></tr>{% endfor %}
+  </table></div>
+  <div class="scroll"><table>
+    <tr><th>Approved by</th><th>Documents</th></tr>
+    {% for a in by_approver %}<tr><td>{{ a.approved_by__username }}</td><td>{{ a.n }}</td></tr>{% empty %}<tr><td class="mute">None.</td></tr>{% endfor %}
+  </table></div>
+</div>
+
+{% if sex or places %}
+<div class="card"><h2>Who and where</h2>
+  {% if sex %}<table>{% for k, n in sex %}<tr><td>{{ k }}</td><td>{{ n }}</td></tr>{% endfor %}</table>{% endif %}
+  {% if places %}<h2 style="margin-top:14px">Top places of birth</h2><table>{% for k, n in places %}<tr><td>{{ k }}</td><td>{{ n }}</td></tr>{% endfor %}</table>{% endif %}
+</div>
+{% endif %}
+
+{% if fees %}
+<div class="card"><h2>Fees recorded (from the "fee_paid" field)</h2><table>
+  {% for name, total in fees %}<tr><td>{{ name }}</td><td>{{ total|floatformat:2 }}</td></tr>{% endfor %}
+  <tr><td><b>Total</b></td><td><b>{{ fee_total|floatformat:2 }}</b></td></tr>
+</table></div>
+{% endif %}
+
+<div class="card"><h2>Public checks by result</h2><table>
+  {% for r in scan_by_result %}<tr><td>{{ r.result }}</td><td>{{ r.n }}</td></tr>{% empty %}<tr><td class="mute">No checks yet.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

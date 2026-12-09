@@ -118,7 +118,9 @@ class Document(models.Model):
         from .signing import short_code_for
         if not self.short_code:
             self.short_code = short_code_for(self.public_id)
+        from .numbering import assign_number
         with transaction.atomic():
+            assign_number(self)  # registry number for types that ask for it (no-op otherwise)
             self.save()
             old = self.replaces
             superseded = old is not None and old.status == self.Status.ACTIVE

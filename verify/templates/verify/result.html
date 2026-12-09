@@ -64,6 +64,7 @@
         <div class="sig">{% if cert.approver %}<em>{{ cert.approver }}</em>{% endif %}{% if cert.signatory %}<b>{{ cert.signatory.0 }}</b>{% if cert.signatory|length > 1 %}<i>{{ cert.signatory.1 }}</i>{% endif %}{% endif %}</div>
       </div>
       <div class="c-code">{{ t.security_code }}: <strong>{{ security_code }}</strong> &middot; {{ doc.ministry.name }}{% if doc.expires_at %} &middot; {{ t.expires }}: {{ doc.expires_at|date:"j M Y" }}{% endif %}</div>
+      {% if cert.copy_no %}<div class="c-code" style="color:#9b1c1c"><strong>DUPLICATE COPY No. {{ cert.copy_no }} | NUSKHAD LABAAD</strong></div>{% endif %}
     </div>
     <div class="below">
       {% if doc.is_legacy %}<p class="note">{{ t.legacy_note }}</p>{% endif %}

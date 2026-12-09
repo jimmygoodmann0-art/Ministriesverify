@@ -1,7 +1,8 @@
-"""Create the Garowe Local Government issuer and its Birth Certificate document type.
+"""Create the Garowe Local Government issuer and its municipal document types.
 
-Real configuration, not demo data. Safe to run on every start: it only creates what is missing and never
-overwrites a design or logo that staff have changed. No user accounts or passwords are created here.
+Real configuration, not demo data. Safe to run on every start: it creates what is missing, upgrades types created by an
+older version of this command (keeping other saved design settings), and never touches documents. No user accounts or
+passwords are created here.
 
 Optionally attach EXISTING users to the municipality:
     python manage.py seed_garowe --issuer reg1 --approver reg2 --admin registrar
@@ -13,77 +14,142 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 
-from documents.models import DocumentType
+from documents.models import Document, DocumentType
 from ministries.models import Membership, Ministry
 
 SLUG = "garowe-local-government"
+AWQAAF_SLUG = "ministry-of-endowments"
 LOGO = Path(__file__).resolve().parents[3] / "ministries" / "seed_assets" / "garowe_logo.png"
-
-BIRTH_CERTIFICATE = dict(
-    name="Birth Certificate",
-    layout="letter",
-    validity_days=None,  # a birth certificate does not expire
-    fields_schema={
-        "dob": {"type": "date", "label": "Date of birth (Taariikhda Dhalashada)"},
-        "place_of_birth": {"type": "text", "label": "Place of birth (Goobta Dhalashada)"},
-        "sex": {"type": "text", "label": "Sex (Jinsiga): Labka or Dheddig"},
-        "father_name": {"type": "text", "label": "Father's name (Magaca Aabbaha)"},
-        "mother_name": {"type": "text", "label": "Mother's name (Magaca Hooyada)"},
-        "registration_no": {"type": "text", "label": "Registration No. (Diiwaangelinta No.)"},
-    },
-    layout_config={
-        "style": "certificate",
-        "title_so": "Shahaadada Dhalashada",
-        "title_en": "Birth Certificate",
-        "show_photo": False,
-        "emblem": "puntland_arms",
-        "header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda Arrimaha Gudaha", "Iyo Federaalka"],
-        "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry of Interior", "and Federal Affairs"],
-        "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
-        "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
-        "issue_place": "Garowe, Puntland",
-        "seed_version": 2,
-    },
-)
-
 OLD_SIGNATORY = "Diiwaangeliyaha Dhalashada / Civil Registrar"  # default of the first seed version
+SEED_VERSION = 3
+
+HEADER = {
+    "style": "certificate",
+    "show_photo": False,
+    "emblem": "puntland_arms",
+    "header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda Arrimaha Gudaha", "Iyo Federaalka"],
+    "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry of Interior", "and Federal Affairs"],
+    "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
+    "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
+    "issue_place": "Garowe, Puntland",
+}
+
+HEADER_AWQAAF = {**HEADER,
+    "header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda Awqaafta iyo", "Arrimaha Diinta"],
+    "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry of Endowments", "and Religious Affairs"],
+}
+
+# Optional on every type: kept on the record, never printed unless a row asks for it.
+EXTRA_FIELDS = {
+    "receipt_no": {"type": "text", "required": False, "label": "Receipt No. (from billing, not printed)"},
+    "fee_paid": {"type": "text", "required": False, "label": "Fee paid, USD (not printed)"},
+    "contact_phone": {"type": "text", "required": False,
+                      "label": "Contact phone with country code, e.g. +252... (for WhatsApp/SMS, not printed)"},
+}
+
+
+def _f(label, kind="text", required=True):
+    return {"type": kind, "label": label, "required": required}
+
+
+def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=None, version=SEED_VERSION):
+    number_label = "Licence No." if validity else "Registration No."
+    fields = {**fields,
+              "registration_no": _f(f"{number_label} (assigned automatically when approved)", required=False),
+              **EXTRA_FIELDS}
+    return dict(
+        name=name, layout="letter", validity_days=validity, fields_schema=fields,
+        layout_config={**(header or HEADER), "title_so": so, "title_en": en, "rows": rows,
+                       "auto_number": {"key": "registration_no", "prefix": prefix},
+                       "duplicate_keys": dup_keys, "seed_version": version})
+
+
+TYPES = [
+    _type("Birth Certificate", "Shahaadada Dhalashada", "Birth Certificate",
+          {"dob": _f("Date of birth (Taariikhda Dhalashada)", "date"),
+           "place_of_birth": _f("Place of birth (Goobta Dhalashada)"),
+           "sex": _f("Sex (Jinsiga): Lab or Dheddig"),
+           "father_name": _f("Father's name (Magaca Aabbaha)"),
+           "mother_name": _f("Mother's name (Magaca Hooyada)")},
+          [["Magaca Buuxa", "@name"], ["Taariikhda Dhalashada", "dob"], ["Goobta Dhalashada", "place_of_birth"],
+           ["Jinsiga", "sex"], ["Magaca Aabbaha", "father_name"], ["Magaca Hooyada", "mother_name"],
+           ["Diiwaangelinta No.", "registration_no"]],
+          "GAR-BC", ["dob", "mother_name"]),
+    _type("Death Certificate", "Shahaadada Dhimashada", "Death Certificate",
+          {"date_of_death": _f("Date of death", "date"), "place_of_death": _f("Place of death"),
+           "dob": _f("Date of birth", "date", required=False), "sex": _f("Sex (Lab or Dheddig)"),
+           "father_name": _f("Father's name", required=False),
+           "informant_name": _f("Name of person reporting the death")},
+          [["Magaca Dhintay", "@name"], ["Taariikhda Dhimashada", "date_of_death"],
+           ["Goobta Dhimashada", "place_of_death"], ["Taariikhda Dhalashada", "dob"], ["Jinsiga", "sex"],
+           ["Magaca Aabbaha", "father_name"], ["Soo Wargeliyaha", "informant_name"],
+           ["Diiwaangelinta No.", "registration_no"]],
+          "GAR-DC", ["date_of_death", "dob"]),
+    _type("Business Licence", "Shatiga Ganacsiga", "Business Licence",
+          {"owner_name": _f("Owner's full name"), "business_type": _f("Type of business"),
+           "address": _f("Business address"), "district": _f("Neighbourhood / district")},
+          [["Magaca Ganacsiga", "@name"], ["Milkiilaha", "owner_name"], ["Nooca Ganacsiga", "business_type"],
+           ["Cinwaanka", "address"], ["Xaafadda", "district"], ["Shatiga No.", "registration_no"],
+           ["Dhacaya", "@expires"]],
+          "GAR-BL", ["owner_name", "address"], validity=365),
+    _type("Building Permit", "Ogolaanshaha Dhismaha", "Building Permit",
+          {"plot_no": _f("Plot number"), "location": _f("Location / neighbourhood"),
+           "building_type": _f("Type of building"), "floors": _f("Number of floors", required=False)},
+          [["Codsadaha", "@name"], ["Lambarka Dhulka", "plot_no"], ["Goobta", "location"],
+           ["Nooca Dhismaha", "building_type"], ["Dabaqyada", "floors"], ["Ogolaanshaha No.", "registration_no"],
+           ["Dhacaya", "@expires"]],
+          "GAR-BP", ["plot_no", "location"], validity=365),
+    _type("Market Stall Permit", "Ogolaanshaha Suuqa", "Market Stall Permit",
+          {"market_name": _f("Market"), "stall_no": _f("Stall number"), "goods": _f("Goods sold")},
+          [["Magaca Ganacsadaha", "@name"], ["Suuqa", "market_name"], ["Lambarka Dukaanka", "stall_no"],
+           ["Badeecada", "goods"], ["Ogolaanshaha No.", "registration_no"], ["Dhacaya", "@expires"]],
+          "GAR-MS", ["market_name", "stall_no"], validity=365),
+    _type("Residency Letter", "Warqadda Degenaanshaha", "Residency Letter",
+          {"dob": _f("Date of birth", "date", required=False), "neighbourhood": _f("Neighbourhood"),
+           "address": _f("Address", required=False), "purpose": _f("Purpose of the letter", required=False)},
+          [["Magaca Buuxa", "@name"], ["Taariikhda Dhalashada", "dob"], ["Xaafadda", "neighbourhood"],
+           ["Cinwaanka", "address"], ["Ujeeddada", "purpose"], ["Warqadda No.", "registration_no"],
+           ["Dhacaya", "@expires"]],
+          "GAR-RL", ["dob", "neighbourhood"], validity=90),
+]
+
+
+AWQAAF_TYPES = [
+    _type("Marriage Certificate", "Shahaadada Guurka", "Marriage Certificate",
+          {"bride_name": _f("Name of the wife, Magaca Marwada"), "marriage_date": _f("Date of marriage", "date"),
+           "place_of_marriage": _f("Place of marriage"), "witness_1": _f("Witness 1", required=False),
+           "witness_2": _f("Witness 2", required=False)},
+          [["Magaca Mudanaha", "@name"], ["Magaca Marwada", "bride_name"], ["Taariikhda Guurka", "marriage_date"],
+           ["Goobta Guurka", "place_of_marriage"], ["Marqaatiga 1", "witness_1"], ["Marqaatiga 2", "witness_2"],
+           ["Diiwaangelinta No.", "registration_no"]],
+          "AWQ-MC", ["bride_name", "marriage_date"], header=HEADER_AWQAAF, version=4),
+]
 
 
 class Command(BaseCommand):
-    help = "Create Garowe Local Government and its Birth Certificate type (idempotent)."
+    help = "Create Garowe Local Government and its document types (idempotent)."
 
     def add_arguments(self, parser):
+        parser.add_argument("--ministry", choices=[SLUG, AWQAAF_SLUG], default=SLUG,
+                            help="Which ministry the --issuer/--approver/--admin users are added to")
         for role in ("issuer", "approver", "admin"):
             parser.add_argument(f"--{role}", action="append", default=[],
                                 help=f"Existing username to add as {role} (repeatable)")
 
     def handle(self, *args, **opts):
-        ministry, created = Ministry.objects.get_or_create(slug=SLUG, defaults=dict(
-            name="Garowe Local Government",
-            primary_color="#1f4fb5",
-            signatory_title="Duqa Degmada Garowe / Mayor of Garowe",
-        ))
-        if created:
-            self.stdout.write("Created ministry: Garowe Local Government")
-        elif ministry.signatory_title == OLD_SIGNATORY:  # still the untouched first-version default
-            ministry.signatory_title = "Duqa Degmada Garowe / Mayor of Garowe"
-            ministry.save(update_fields=["signatory_title"])
-            self.stdout.write("Updated signatory title")
-        if not ministry.logo and LOGO.exists():
-            ministry.logo.save("garowe-logo.png", ContentFile(LOGO.read_bytes()), save=True)
-            self.stdout.write("Saved Garowe logo")
+        garowe = self._ministry(
+            SLUG, "Garowe Local Government", "Duqa Degmada Garowe / Mayor of Garowe", TYPES, logo=True)
+        awqaaf = self._ministry(
+            AWQAAF_SLUG, "Ministry of Endowments and Religious Affairs",
+            "Wasiirka Awqaafta iyo Arrimaha Diinta / Minister of Endowments and Religious Affairs", AWQAAF_TYPES)
 
-        dt, made = DocumentType.objects.get_or_create(
-            ministry=ministry, name=BIRTH_CERTIFICATE["name"],
-            defaults={k: v for k, v in BIRTH_CERTIFICATE.items() if k != "name"})
-        if made:
-            self.stdout.write("Created document type: Birth Certificate")
-        elif (dt.layout_config or {}).get("seed_version", 1) < BIRTH_CERTIFICATE["layout_config"]["seed_version"]:
-            # upgrade a design created by an older seed: new seed values win, other saved keys are kept
-            dt.layout_config = {**(dt.layout_config or {}), **BIRTH_CERTIFICATE["layout_config"]}
-            dt.save(update_fields=["layout_config"])
-            self.stdout.write("Upgraded Birth Certificate design")
+        # Marriage certificates moved from Garowe to the Ministry of Endowments: remove the unused old type
+        old = DocumentType.objects.filter(ministry=garowe, name="Marriage Certificate").first()
+        if old is not None and not Document.objects.filter(doc_type=old).exists():
+            old.delete()
+            self.stdout.write("Removed unused Marriage Certificate type from Garowe")
 
+        ministry = {SLUG: garowe, AWQAAF_SLUG: awqaaf}[opts["ministry"]]
         User = get_user_model()
         for role in ("issuer", "approver", "admin"):
             for username in opts[role]:
@@ -93,4 +159,29 @@ class Command(BaseCommand):
                     continue
                 Membership.objects.get_or_create(user=user, ministry=ministry, role=role)
                 self.stdout.write(f"  {username} -> {role}")
-        self.stdout.write("Garowe Local Government is ready.")
+        self.stdout.write("Garowe Local Government and the Ministry of Endowments are ready.")
+
+    def _ministry(self, slug, name, signatory, types, logo=False):
+        ministry, created = Ministry.objects.get_or_create(slug=slug, defaults=dict(
+            name=name, primary_color="#1f4fb5", signatory_title=signatory))
+        if created:
+            self.stdout.write(f"Created ministry: {name}")
+        elif ministry.signatory_title == OLD_SIGNATORY:  # still the untouched first-version default
+            ministry.signatory_title = signatory
+            ministry.save(update_fields=["signatory_title"])
+            self.stdout.write("Updated signatory title")
+        if logo and not ministry.logo and LOGO.exists():
+            ministry.logo.save("garowe-logo.png", ContentFile(LOGO.read_bytes()), save=True)
+            self.stdout.write("Saved Garowe logo")
+        for spec in types:
+            defaults = {k: v for k, v in spec.items() if k != "name"}
+            dt, made = DocumentType.objects.get_or_create(ministry=ministry, name=spec["name"], defaults=defaults)
+            if made:
+                self.stdout.write(f"Created document type: {name}: {spec['name']}")
+            elif (dt.layout_config or {}).get("seed_version", 1) < spec["layout_config"]["seed_version"]:
+                # upgrade a type made by an older seed: new seed values win, other saved keys are kept
+                dt.layout_config = {**(dt.layout_config or {}), **spec["layout_config"]}
+                dt.fields_schema = {**(dt.fields_schema or {}), **spec["fields_schema"]}
+                dt.save(update_fields=["layout_config", "fields_schema"])
+                self.stdout.write(f"Upgraded document type: {spec['name']}")
+        return ministry

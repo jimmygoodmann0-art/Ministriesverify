@@ -412,6 +412,9 @@ def _cert_value(doc, key):
         return doc.holder_name
     if key == "@ref":
         return _ref(doc)
+    if key in ("@issued", "@expires"):
+        d = doc.issued_at if key == "@issued" else doc.expires_at
+        return d.strftime("%d/%m/%Y") if d else ""
     s = str((doc.data or {}).get(key, ""))
     m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s)
     return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else s
@@ -634,6 +637,11 @@ def _certificate(c, doc, k):
     c.setFont("Helvetica", 7)
     c.setFillColor(HexColor("#44506b"))
     c.drawCentredString(sx + sw / 2, 27 * mm, f"Ref {_ref(doc)}   Security code {check_code(doc)}")
+    copy_no = str((doc.data or {}).get("copy_no") or "").strip()
+    if copy_no:  # lost-certificate reissue: clearly marked, and the earlier copy is no longer valid
+        c.setFillColor(HexColor("#9b1c1c"))
+        c.setFont("Helvetica-Bold", 8.5)
+        c.drawString(59 * mm, 26 * mm, f"DUPLICATE COPY No. {copy_no[:3]}  |  NUSKHAD LABAAD")
 
     footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
                                   "with matching details.")
@@ -769,6 +777,23 @@ def build_sheet_pdf(docs) -> bytes:
                 c.restoreState()
             c.showPage()
     c.setTitle("ID card print sheet")
+    c.save()
+    return buf.getvalue()
+
+
+def build_print_pdf(docs, size="a4"):
+    """Several certificate-style documents in one PDF for printing (A4, or A5 scaled down). Unsigned print copy:
+    the QR still verifies against the live record."""
+    big = A4_LANDSCAPE
+    small = (210 * mm, 148.5 * mm)
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=small if size == "a5" else big, invariant=1)
+    for doc in docs:
+        k = cfg(doc.doc_type)
+        if size == "a5":
+            c.scale(small[0] / big[0], small[1] / big[1])
+        _certificate(c, doc, k)
+        c.showPage()
     c.save()
     return buf.getvalue()
 

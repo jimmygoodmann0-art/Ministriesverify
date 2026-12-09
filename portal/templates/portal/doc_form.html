@@ -5,6 +5,16 @@
 <p class="mute">{{ doc_type.ministry.name }}</p>
 <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
   {{ form.non_field_errors }}
+  {% if duplicates %}
+  <div class="card" style="border-left:4px solid var(--bad-line)">
+    <strong>Possible duplicate: this person may already have a {{ doc_type.name }}.</strong>
+    <ul>{% for d in duplicates %}<li><a href="{% url 'portal:doc_detail' d.pk %}" target="_blank">{{ d.holder_name }}</a>
+      ({{ d.get_status_display }}{% if d.issued_at %}, issued {{ d.issued_at|date:"j M Y" }}{% endif %})</li>{% endfor %}</ul>
+    <p>If the person lost the certificate, open the existing one and use <em>Issue duplicate copy</em> instead.</p>
+    <label style="display:inline"><input type="checkbox" name="confirm_duplicate" value="1"> This is a different person (for example a twin). Save anyway.</label>
+    <p class="mute">If you chose a photo, choose it again before saving.</p>
+  </div>
+  {% endif %}
   {% for f in form %}
     <label for="{{ f.id_for_label }}">{{ f.label }}{% if not f.field.required and f.widget_type != 'checkbox' %} (optional){% endif %}</label>
     {{ f }}{{ f.errors }}

@@ -24,7 +24,9 @@ from django.conf import settings
 from django.db import connection
 from django.db.models import Count, Sum
 from django.views.decorators.csrf import csrf_exempt
-from django.db.models.functions import TruncDate
+from django.db.models.functions import TruncDate, TruncMonth
+from urllib.parse import quote
+import re
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -37,7 +39,8 @@ from django_ratelimit.decorators import ratelimit
 
 from documents.imaging import placeholder_photo_bytes
 from documents.models import Document, DocumentType, StoredFile
-from documents.render import build_label_sheet_pdf, build_pdf, build_sheet_pdf
+from documents.duplicates import find_duplicates, signature as duplicate_signature
+from documents.render import build_label_sheet_pdf, build_pdf, build_print_pdf, build_sheet_pdf
 from documents.signing import check_code, short_code_for
 from ministries.models import Ministry
 from verify.models import Report, ScanLog
@@ -115,6 +118,10 @@ def doc_new(request, type_id=None):
     form = DocumentForm(dt, request.POST or None, request.FILES or None,
                         allow_issue_now=request.user.is_superuser)
     if request.method == "POST" and form.is_valid():
+        dups = find_duplicates(dt, form.cleaned_data["holder_name"], form.build_data())
+        if dups and not request.POST.get("confirm_duplicate"):
+            return render(request, "portal/doc_form.html", {"form": form, "doc_type": dt, "editing": False,
+                                                            "duplicates": dups})
         doc = Document(ministry=dt.ministry, doc_type=dt, created_by=request.user,
                        holder_name=form.cleaned_data["holder_name"], data=form.build_data())
         if form.cleaned_data.get("photo"):
@@ -140,8 +147,14 @@ def doc_edit(request, pk):
         raise PermissionDenied
     form = DocumentForm(doc.doc_type, request.POST or None, request.FILES or None, instance=doc)
     if request.method == "POST" and form.is_valid():
+        dups = find_duplicates(doc.doc_type, form.cleaned_data["holder_name"], form.build_data(),
+                               exclude_ids=(doc.pk, doc.replaces_id))
+        if dups and not request.POST.get("confirm_duplicate"):
+            return render(request, "portal/doc_form.html", {"form": form, "doc_type": doc.doc_type,
+                                                            "editing": True, "doc": doc, "duplicates": dups})
         doc.holder_name = form.cleaned_data["holder_name"]
-        doc.data = form.build_data()
+        keep = {k: doc.data[k] for k in ("copy_no",) if doc.data and k in doc.data}  # not a form field
+        doc.data = {**form.build_data(), **keep}
         if form.cleaned_data.get("photo"):
             doc.photo = form.cleaned_data["photo"]
         doc.save()
@@ -170,6 +183,7 @@ def doc_detail(request, pk):
         "can_reissue": (doc.status == Document.Status.ACTIVE and has_role(user, doc.ministry_id, "issuer")
                         and not doc.replacements.filter(status=Document.Status.DRAFT).exists()),
         "replacements": doc.replacements.all(),
+        "share": _share_links(doc),
         "security_code": check_code(doc) if doc.status != Document.Status.DRAFT else "",
         "scan_count": doc.scans.count(),
         "audit": doc.audit.select_related("user")[:15],
@@ -286,6 +300,7 @@ def doc_import(request, type_id):
     existing = set(Document.objects.filter(ministry=dt.ministry).exclude(external_ref="")
                    .values_list("external_ref", flat=True))
     seen, errors, good = set(), [], []
+    seen_people = set()
     for line, raw in enumerate(rows, start=2):  # line 1 is the header
         row = {k.strip(): (v or "").strip() for k, v in raw.items() if k and isinstance(v, (str, type(None)))}
         data = {"holder_name": row.get("holder_name", "")}
@@ -295,6 +310,16 @@ def doc_import(request, type_id):
         problems = []
         if not form.is_valid():
             problems = [f"{name.removeprefix('x_')}: {errs[0]}" for name, errs in form.errors.items()]
+        else:  # same person already registered, or listed twice in this file
+            built = form.build_data()
+            dups = find_duplicates(dt, form.cleaned_data["holder_name"], built)
+            if dups:
+                problems.append(f"possible duplicate of document #{dups[0].pk}")
+            sig = duplicate_signature(dt, form.cleaned_data["holder_name"], built)
+            if sig is not None:
+                if sig in seen_people:
+                    problems.append("same person appears twice in this file")
+                seen_people.add(sig)
         ref = row.get("external_ref", "")[:100]
         issued = expires = None
         if legacy:
@@ -389,6 +414,20 @@ def doc_bulk(request):
         resp["Content-Disposition"] = 'attachment; filename="card-sheet.pdf"'
         return resp
 
+    if action in ("print_a4", "print_a5"):
+        certs = [d for d in docs if d.effective_status == "VALID" and d.doc_type.layout == "letter"
+                 and (d.doc_type.layout_config or {}).get("style") == "certificate" and not d.is_legacy]
+        if not certs:
+            messages.warning(request, "Select valid certificates (certificate style) to print.")
+            return redirect(request.META.get("HTTP_REFERER") or "portal:doc_list")
+        size = "a5" if action == "print_a5" else "a4"
+        pdf = build_print_pdf(certs, size)
+        for d in certs:
+            _audit(request, "printed", d, f"certificate print {size.upper()}")
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="certificates-{size}.pdf"'
+        return resp
+
     if action == "labels":
         stickers = [d for d in docs if d.effective_status == "VALID"]
         if not stickers:
@@ -465,6 +504,78 @@ def report_close(request, pk):
     return redirect("portal:reports")
 
 
+def _share_links(doc):
+    """Prefilled WhatsApp / SMS message with the verification link, for telling the family it is ready."""
+    if doc.status != Document.Status.ACTIVE:
+        return {}
+    text = quote(f"{doc.doc_type.name}: {doc.holder_name}. Waa diyaar / Ready. Hubi / Verify: {verify_url(doc)}")
+    raw = str((doc.data or {}).get("contact_phone", "")).strip()
+    phone = re.sub(r"\D", "", raw)  # entered with the country code, e.g. +252 ...
+    if raw.startswith("00"):
+        phone = phone[2:]
+    return {"whatsapp": f"https://wa.me/{phone}?text={text}",
+            "sms": f"sms:{'+' + phone if phone else ''}?body={text}", "has_phone": bool(phone)}
+
+
+def _money(value):
+    try:
+        return float(str(value).replace(",", "").replace("$", "").strip())
+    except ValueError:
+        return 0.0
+
+
+@staff_required
+def registry(request):
+    """Municipal statistics: what was issued, by whom, fees, and how often certificates are checked."""
+    docs = visible_documents(request.user)
+    this_year = timezone.localdate().year
+    try:
+        year = int(request.GET.get("year") or this_year)
+    except ValueError:
+        year = this_year
+    issued = docs.filter(issued_at__year=year).exclude(status=Document.Status.DRAFT)
+
+    months = list(range(1, 13))
+    grid = {}
+    for r in (issued.annotate(m=TruncMonth("issued_at")).values("doc_type__name", "m").annotate(n=Count("id"))):
+        grid.setdefault(r["doc_type__name"], {})[r["m"].month] = r["n"]
+    table = [(name, [cells.get(m, 0) for m in months], sum(cells.values())) for name, cells in sorted(grid.items())]
+    month_totals = [sum(row[1][i] for row in table) for i in range(12)]
+
+    if request.GET.get("csv"):
+        resp = HttpResponse(content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="registry-{year}.csv"'
+        w = csv.writer(resp)
+        w.writerow(["document type", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "total"])
+        for name, cells, total in table:
+            w.writerow([name, *cells, total])
+        w.writerow(["All", *month_totals, sum(month_totals)])
+        return resp
+
+    sex, places, fees = Counter(), Counter(), {}
+    for name, data in issued.values_list("doc_type__name", "data")[:20000]:
+        data = data or {}
+        if data.get("sex"):
+            sex[str(data["sex"]).strip().title()] += 1
+        if data.get("place_of_birth"):
+            places[str(data["place_of_birth"]).strip().title()] += 1
+        if data.get("fee_paid"):
+            fees[name] = fees.get(name, 0.0) + _money(data["fee_paid"])
+    scans = ScanLog.objects.filter(document__in=issued)
+    return render(request, "portal/registry.html", {
+        "year": year, "years": range(this_year, this_year - 5, -1), "months": ("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"),
+        "table": table, "month_totals": month_totals, "grand": sum(month_totals),
+        "by_issuer": issued.values("created_by__username").annotate(n=Count("id")).order_by("-n")[:15],
+        "by_approver": issued.exclude(approved_by=None).values("approved_by__username").annotate(n=Count("id")).order_by("-n")[:15],
+        "sex": sex.most_common(), "places": places.most_common(10),
+        "fees": sorted(fees.items()), "fee_total": round(sum(fees.values()), 2),
+        "scan_total": scans.count(), "scan_by_result": scans.values("result").annotate(n=Count("id")).order_by("-n"),
+        "open_reports": Report.objects.filter(document__in=issued, status=Report.Status.OPEN).count(),
+        "revoked": issued.filter(status=Document.Status.REVOKED).count(),
+        "duplicates": issued.filter(data__has_key="copy_no").count(),
+    })
+
+
 # ---------- reissue / renewal ----------
 @staff_required
 @require_POST
@@ -479,10 +590,19 @@ def doc_reissue(request, pk):
     if pending:
         messages.warning(request, "A replacement is already waiting for approval.")
         return redirect("portal:doc_detail", pk=pending.pk)
+    data = dict(old.data or {})
+    duplicate = request.POST.get("kind") == "duplicate"
+    if duplicate:  # lost certificate: same record and number, marked "Duplicate copy No. N"
+        try:
+            data["copy_no"] = str(int(data.get("copy_no") or 1) + 1)
+        except (TypeError, ValueError):
+            data["copy_no"] = "2"
+    else:
+        data.pop("copy_no", None)  # renewal or correction is a fresh original
     new = Document.objects.create(
-        ministry=old.ministry, doc_type=old.doc_type, holder_name=old.holder_name, data=old.data,
+        ministry=old.ministry, doc_type=old.doc_type, holder_name=old.holder_name, data=data,
         photo=old.photo.name if old.photo else "", created_by=request.user, replaces=old)
-    _audit(request, "reissue_started", new, f"replaces document {old.pk}")
+    _audit(request, "reissue_started", new, f"replaces document {old.pk}" + (" (duplicate copy)" if duplicate else ""))
     messages.success(request, "Replacement draft created. Update any details, then have it approved. "
                               "The old document stops being valid only when the new one is approved.")
     return redirect("portal:doc_edit", pk=new.pk)
