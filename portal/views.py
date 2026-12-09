@@ -1,8 +1,3 @@
-import io
-import uuid
-from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
-from PIL import Image
 import csv
 import datetime as dt_mod
 import hmac
@@ -248,14 +243,14 @@ def import_template(request, type_id):
     resp = HttpResponse(content_type="text/csv; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="import-{dt.pk}.csv"'
     extra = ["issue_date", "expiry_date"] if request.GET.get("legacy") else []
-    csv.writer(resp).writerow(["holder_name", *(dt.fields_schema or {}).keys(), "external_ref", *extra])
+    csv.writer(resp).writerow(["holder_name", *[k for k, _ in dt.field_items()], "external_ref", *extra])
     return resp
 
 
 @staff_required
 def doc_import(request, type_id):
     dt = get_object_or_404(_issuer_types(request.user), pk=type_id)
-    keys = list((dt.fields_schema or {}).keys())
+    keys = [k for k, _ in dt.field_items()]
     legacy = request.POST.get("legacy") == "1"
     ctx = {"doc_type": dt, "columns": ["holder_name", *keys, "external_ref"]}
     if request.method != "POST" or "file" not in request.FILES:
@@ -693,18 +688,6 @@ def _admin_types(user):
     return DocumentType.objects.filter(ministry_id__in=ministry_ids(user, "admin")).select_related("ministry")
 
 
-def _save_background(upload):
-    """Re-encode as JPEG (drops metadata) and keep it private, outside the public media paths."""
-    upload.seek(0)
-    img = Image.open(upload).convert("RGBA")
-    flat = Image.new("RGB", img.size, "white")
-    flat.paste(img, mask=img.split()[-1])
-    flat.thumbnail((2480, 3508))
-    out = io.BytesIO()
-    flat.save(out, "JPEG", quality=90)
-    return default_storage.save(f"backgrounds/{uuid.uuid4().hex}.jpg", ContentFile(out.getvalue()))
-
-
 @staff_required
 def design_list(request):
     types = _admin_types(request.user).order_by("ministry__name", "name")
@@ -716,15 +699,9 @@ def design_list(request):
 @staff_required
 def design_edit(request, type_id):
     dt = get_object_or_404(_admin_types(request.user), pk=type_id)
-    form = DesignForm(dt, request.POST or None, request.FILES or None)
+    form = DesignForm(dt, request.POST or None)
     if request.method == "POST" and form.is_valid():
-        config = form.config()
-        upload = form.cleaned_data.get("background")
-        if upload:
-            config["background"] = _save_background(upload)
-        elif not form.cleaned_data.get("remove_background") and (dt.layout_config or {}).get("background"):
-            config["background"] = dt.layout_config["background"]
-        dt.layout_config = config
+        dt.layout_config = form.config()
         dt.save(update_fields=["layout_config"])
         _audit(request, "design_updated", None, f"{dt.ministry.name}: {dt.name}")
         messages.success(request, "Design saved. It applies to documents issued from now on; "
@@ -740,11 +717,16 @@ def design_preview(request, type_id):
     dt = get_object_or_404(_admin_types(request.user), pk=type_id)
     now = timezone.now()
     data = {}
-    for key, spec in (dt.fields_schema or {}).items():
+    for key, spec in dt.field_items():
         kind = spec.get("type", "text") if isinstance(spec, dict) else spec
         data[key] = {"date": "1990-01-01", "number": "123"}.get(kind, "Sample")
     pid = uuid.uuid4()
+    try:
+        sample_no = dt.number_format.format(year=now.year, seq=123) if dt.number_format else None
+    except (KeyError, IndexError, ValueError):
+        sample_no = None
     doc = Document(ministry=dt.ministry, doc_type=dt, holder_name="Sample Holder Name", data=data, public_id=pid,
+                   serial_number=sample_no,
                    issued_at=now, expires_at=now + timedelta(days=dt.validity_days or 365),
                    status=Document.Status.ACTIVE, short_code=short_code_for(pid))
     doc._preview_photo = placeholder_photo_bytes()

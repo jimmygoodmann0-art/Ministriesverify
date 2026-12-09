@@ -130,7 +130,7 @@ def report(request, token):
 def scanner(request):
     lang = get_lang(request)
     keys = ["valid", "expired", "revoked", "superseded", "invalid", "issued_by", "document", "holder", "expires",
-            "no_expiry", "security_code", "scan_next", "scan_checking", "scan_nocam", "scan_offline", "legacy_note",
+            "no_expiry", "security_code", "serial", "scan_next", "scan_checking", "scan_nocam", "scan_offline", "legacy_note",
             "superseded_note", "invalid_text", "scan_history", "scan_clear", "home_find"]
     t = STRINGS[lang]
     return _page(request, "verify/scan.html", {"ui": {k: t[k] for k in keys}})
@@ -167,7 +167,7 @@ def scan_check(request):
         "state": state, "label": t[state.lower()], "ministry": doc.ministry.name, "document": doc.doc_type.name,
         "holder": doc.holder_name, "issued": doc.issued_at.strftime("%d %b %Y") if doc.issued_at else "",
         "expires": doc.expires_at.strftime("%d %b %Y") if doc.expires_at else "",
-        "security_code": check_code(doc), "legacy": doc.is_legacy,
+        "security_code": check_code(doc), "legacy": doc.is_legacy, "serial": doc.serial_number or "",
         "photo": doc.photo.url if doc.photo else "", "brand": _brand(doc),
     })
 
@@ -175,7 +175,7 @@ def scan_check(request):
 def manifest(request):
     return JsonResponse({
         "name": "Document Verification Scanner", "short_name": "Verify", "start_url": "/scan/", "scope": "/",
-        "display": "standalone", "background_color": "#ffffff", "theme_color": "#162B4D",
+        "display": "standalone", "background_color": "#ffffff", "theme_color": "#0b5d3b",
         "icons": [{"src": static("verify/icon-192.png"), "sizes": "192x192", "type": "image/png"},
                   {"src": static("verify/icon-512.png"), "sizes": "512x512", "type": "image/png"}],
     }, content_type="application/manifest+json")

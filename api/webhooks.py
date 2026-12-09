@@ -36,6 +36,7 @@ def doc_payload(doc):
         "doc_type": doc.doc_type.name,
         "holder_name": doc.holder_name,
         "external_ref": doc.external_ref,
+        "registration_number": doc.serial_number,
         "issued_at": doc.issued_at.isoformat() if doc.issued_at else None,
         "expires_at": doc.expires_at.isoformat() if doc.expires_at else None,
         "verify_url": verify_url(doc) if doc.status == Document.Status.ACTIVE else None,

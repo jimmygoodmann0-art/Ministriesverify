@@ -1,0 +1,17 @@
+# Without Docker: install as /etc/systemd/system/puntland-verify.service
+# (adjust User, paths). Then: systemctl daemon-reload && systemctl enable --now puntland-verify
+[Unit]
+Description=Puntland document verification
+After=network.target postgresql.service
+
+[Service]
+User=verify
+Group=verify
+WorkingDirectory=/opt/puntland-verify
+EnvironmentFile=/opt/puntland-verify/.env
+ExecStart=/opt/puntland-verify/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:10000 --workers 3 --timeout 60
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -3,10 +3,10 @@
 {% block content %}
 <h1>Card and letter design</h1>
 <div class="card"><div class="scroll"><table>
-  <tr><th>Ministry</th><th>Document</th><th>Layout</th><th>Actions</th></tr>
+  <tr><th>Ministry</th><th>Document</th><th>Layout</th><th></th></tr>
   {% for t in types %}
   <tr><td>{{ t.ministry.name }}</td><td>{{ t.name }}</td><td>{% if t.layout == "card" %}ID card{% else %}Letter{% endif %}</td>
-      <td class="row"><a class="btn alt small" href="{% url 'portal:design_edit' t.pk %}">Edit design</a> <a class="btn small" href="{% url 'portal:design_edit' t.pk %}#id_background">Import background</a> <a class="btn alt small" href="{% url 'portal:design_preview' t.pk %}" target="_blank">Preview</a></td></tr>
+      <td><a href="{% url 'portal:design_edit' t.pk %}">Edit design</a> · <a href="{% url 'portal:design_preview' t.pk %}" target="_blank">Preview</a></td></tr>
   {% endfor %}
 </table></div></div>
 {% endblock %}

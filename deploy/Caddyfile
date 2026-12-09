@@ -1,0 +1,23 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# largest legitimate upload is an API request with a base64 photo (about 8 MB)
+	request_body {
+		max_size 12MB
+	}
+
+	header {
+		-Server
+	}
+
+	# Caddy replaces any client-supplied X-Forwarded-For with the real client address,
+	# which is why TRUSTED_PROXY_HOPS=1 in .env is correct.
+	reverse_proxy web:10000 {
+		health_uri /healthz
+		health_interval 30s
+	}
+}

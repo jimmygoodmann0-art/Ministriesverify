@@ -1,23 +1,23 @@
 {% extends "portal/base.html" %}
 {% block content %}
-<div class="head"><h1>Dashboard</h1>{% if can_issue %}<a class="btn" href="{% url 'portal:doc_new' %}">+ Issue new document</a>{% endif %}</div>
+<h1>Dashboard</h1>
 <div class="grid">
-  <div class="stat amber"><b>{{ stats.draft }}</b><span>Awaiting approval</span></div>
-  <div class="stat green"><b>{{ stats.active }}</b><span>Valid</span></div>
-  <div class="stat blue"><b>{{ stats.expiring }}</b><span>Expiring in 30 days</span></div>
-  <div class="stat red"><b>{{ stats.revoked }}</b><span>Revoked</span></div>
+  <div class="stat"><b>{{ stats.draft }}</b><span>Awaiting approval</span></div>
+  <div class="stat"><b>{{ stats.active }}</b><span>Valid</span></div>
+  <div class="stat"><b>{{ stats.expiring }}</b><span>Expiring in 30 days</span></div>
+  <div class="stat"><b>{{ stats.revoked }}</b><span>Revoked</span></div>
 </div>
 
 {% if open_reports %}<div class="msg warning">{{ open_reports }} public report{{ open_reports|pluralize }} waiting. <a href="{% url 'portal:reports' %}">Review</a></div>{% endif %}
 
+{% if can_issue %}<p><a class="btn" href="{% url 'portal:doc_new' %}">+ Issue new document</a></p>{% endif %}
 
 {% if awaiting %}
 <div class="card"><h2>Waiting for your approval</h2>
   <div class="scroll"><table>
-  <tr><th>Holder</th><th>Document</th><th>Created by</th><th>Action</th></tr>
   {% for d in awaiting %}
     <tr><td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
-        <td>{{ d.doc_type.name }}</td><td class="mute">{{ d.created_by.get_username }}</td><td><a class="btn alt small" href="{% url 'portal:doc_detail' d.pk %}">Review</a></td></tr>
+        <td>{{ d.doc_type.name }}</td><td class="mute">by {{ d.created_by.get_username }}</td></tr>
   {% endfor %}
   </table></div>
 </div>
@@ -25,18 +25,16 @@
 
 <div class="card"><h2>Recently created</h2>
   <div class="scroll"><table>
-  <tr><th>Holder</th><th>Document</th><th>Status</th></tr>
   {% for d in recent %}
     <tr><td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
         <td>{{ d.doc_type.name }}</td>
-        <td><span class="badge {{ d.effective_status }}">{% if d.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ d.effective_status }}{% endif %}</span></td></tr>
+        <td><span class="badge {{ d.effective_status }}">{{ d.effective_status }}</span></td></tr>
   {% empty %}<tr><td class="mute">Nothing yet.</td></tr>{% endfor %}
   </table></div>
 </div>
 
 <div class="card"><h2>Recent public scans</h2>
   <div class="scroll"><table>
-  <tr><th>Scanned</th><th>Holder</th><th>Result</th></tr>
   {% for s in recent_scans %}
     <tr><td class="mute">{{ s.scanned_at|date:"j M, H:i" }}</td>
         <td>{{ s.document.holder_name }}</td><td>{{ s.result }}</td></tr>

@@ -24,7 +24,7 @@
     <td><input type="checkbox" name="ids" value="{{ d.pk }}"></td>
     <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
     <td>{{ d.doc_type.name }}</td><td>{{ d.ministry.name }}</td>
-    <td><span class="badge {{ d.effective_status }}">{% if d.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ d.effective_status }}{% endif %}</span></td>
+    <td><span class="badge {{ d.effective_status }}">{{ d.effective_status }}</span></td>
     <td>{{ d.expires_at|date:"j M Y"|default:"-" }}</td>
   </tr>
   {% empty %}<tr><td colspan="6" class="mute">No documents found.</td></tr>{% endfor %}

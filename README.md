@@ -97,3 +97,15 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Health and backups (super admin):** Portal > Health: security checklist, status, "Download backup now". Scheduled: set `BACKUP_TOKEN` on Render, add `BACKUP_URL` and `BACKUP_TOKEN` as GitHub secrets, keep the repo PRIVATE; `.github/workflows/backup.yml` stores a daily backup for 30 days. Restore: `python manage.py loaddata backup.json.gz` into an empty migrated database.
 - **Ministry branding on the public page:** the verify page uses the ministry's colour, name and contact line (Ministry > "Contact info" in admin).
 - New models and fields again: reset the database if an earlier version created tables (migrations regenerate from 0001 on each deploy).
+
+## Hosting on a paid server
+See **DEPLOY.md** (Hostinger VPS and similar): `docker-compose.prod.yml` (PostgreSQL + app + automatic HTTPS), `scripts/deploy.sh`, `scripts/backup.sh`, `scripts/restore.sh`, `env_production.txt`.
+
+## Garowe Local Government (birth certificates)
+- Set `SEED_GAROWE=1` (and optionally `SEED_GAROWE_STAFF=1` for demo accounts `garowe_issuer`, `garowe_approver`, `garowe_admin`; password = `DEMO_PASSWORD`) or run `python manage.py seed_garowe`. It creates the tenant with the Garowe logo and a **Birth Certificate** template: framed A4 landscape certificate in Somali/English following the supplied mockup, automatic registration numbers `GRW-BD-<year>-<000001>`, QR + short code + security code, round stamp, never expires.
+- Fields: birth date, place of birth, sex (Lab/Dheddig), father's name, mother's name. The holder name is "Magaca Buuxa". Portal > Design lets the municipality change every text, the signatory title, the stamp text and the field order, with a SAMPLE preview.
+- **Confirm who signs** (the template defaults to "Duqa Degmada Garowe / Mayor of Garowe") and change it in Design if the civil registrar or another officer signs.
+- Optional in Django admin > Ministries > Garowe: upload a **signature image** (transparent PNG) and/or a **stamp image**; they are printed on every certificate. Without them a generated stamp is used and the signature line stays blank for a wet signature.
+- Public verify page for certificates shows only: ministry, document, holder name, registration number, issue date and security code. Parents' names and birth details are never shown publicly.
+- Registration numbers are assigned at approval (yearly counter per document type). Legacy registered certificates use the year of their original issue date.
+- New fields again: reset the database if an earlier version created tables.

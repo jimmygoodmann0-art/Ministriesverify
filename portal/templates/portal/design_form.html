@@ -4,7 +4,7 @@
 <h1>Design: {{ doc_type.name }}</h1>
 <p class="mute">{{ doc_type.ministry.name }} · {% if doc_type.layout == "card" %}ID card{% else %}A4 letter{% endif %}.
    Changes apply to documents issued from now on. Already issued PDFs stay exactly as printed.</p>
-<form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+<form method="post" class="card">{% csrf_token %}
   {{ form.non_field_errors }}
   {% for f in form %}
     {% if f.widget_type == "checkbox" %}

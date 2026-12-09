@@ -1,8 +1,12 @@
 .git
+.github
 .env
+.env.*
+env_*.txt
 __pycache__
 *.pyc
 media
 staticfiles
 .venv
 *.zip
+deploy/alt

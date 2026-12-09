@@ -5,112 +5,60 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{% block title %}Document Portal{% endblock %}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Public+Sans:wght@400;600;700&display=swap">
 <style>
-*{box-sizing:border-box}
-body{font-family:"Inter","Public Sans",system-ui,sans-serif;background:var(--canvas);margin:0;color:var(--ink);line-height:1.5}
-a{color:var(--ink);font-weight:600;text-decoration:none}a:hover{color:var(--brand);text-decoration:underline}
-p a,.msg a,.mute a{text-decoration:underline}
-:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
-.utility{background:var(--util);color:var(--util-ink);font-size:12px;padding:6px 24px;display:flex;gap:8px;align-items:center}
-nav{background:var(--brand);display:flex;flex-wrap:wrap;align-items:stretch;gap:0 4px;padding:0 24px;font-size:14px}
-@media(min-width:1100px){nav{flex-wrap:nowrap;white-space:nowrap}}
-nav a,nav summary,nav strong{color:var(--on-brand);display:flex;align-items:center;padding:12px 9px 9px;border-bottom:3px solid transparent;font-weight:400;cursor:pointer}
-nav a:hover{color:var(--on-brand)}nav strong{font-weight:700;margin-right:10px}
-nav a.on,nav summary.on{border-bottom-color:var(--gold);font-weight:700}
-nav .sp{flex:1}nav form{display:flex;align-items:center;margin:0 0 0 8px}
-nav button{background:none;border:1px solid #ffffff80;color:var(--on-brand);border-radius:4px;padding:5px 10px;font:inherit;cursor:pointer}
-nav details{position:relative;display:flex}nav summary{height:100%;gap:4px;list-style:none}nav summary::after{content:"\25BE"}
-nav .menu{position:absolute;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:4px;min-width:150px}
-nav .menu a,nav .menu a:hover{color:var(--ink);border:0;padding:9px 14px}nav .menu a.on{font-weight:700;background:var(--canvas)}
-main{max-width:1120px;margin:0 auto;padding:24px 16px}
-h1{font-size:1.6rem;margin:0 0 16px}h2{font-size:1.05rem;margin:0 0 12px}
-.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.head h1{margin:0}
-.card,.stat{background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px var(--shadow);padding:16px}
-.card{margin-bottom:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
-.stat{border-top:4px solid var(--brand);display:flex;flex-direction:column-reverse;justify-content:flex-end}
-.stat b{font-size:32px;line-height:1.2}
-.stat span{color:var(--mute);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
-.stat.amber{border-top-color:#D97706}.stat.green{border-top-color:#15803D}.stat.blue{border-top-color:#0284C7}.stat.red{border-top-color:#B91C1C}
-table,dd,.stat b,code{font-variant-numeric:tabular-nums}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--row);vertical-align:middle}
-th{background:var(--raised);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
-tr:hover td{background:var(--raised)}
-.badge{display:inline-block;padding:2px 8px;border-radius:4px;border:1px solid var(--line);background:var(--canvas);color:var(--mute);font-size:11px;font-weight:700;white-space:nowrap}
-.badge.VALID{background:#DCFCE7;color:#166534;border-color:#86EFAC}
-.badge.NOT_ISSUED,.badge.EXPIRED{background:#FEF3C7;color:#92400E;border-color:#FCD34D}
-.badge.REVOKED{background:#FEE2E2;color:#991B1B;border-color:#FCA5A5}
-.btn{display:inline-block;padding:8px 16px;border:1px solid var(--dark);border-radius:4px;background:var(--brand);color:var(--on-brand);font:600 14px "Inter","Public Sans",system-ui,sans-serif;cursor:pointer;transition:background .15s}
-.btn:hover{background:var(--dark);color:var(--on-brand);text-decoration:none}
-.btn.alt{background:var(--card);color:var(--brand);border-color:var(--line)}.btn.alt:hover{background:var(--canvas);color:var(--dark)}
-.btn.danger{background:#B91C1C;border-color:#991B1B}.btn.small{padding:4px 10px;font-size:13px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
-input[type=text],input[type=password],input[type=number],input[type=date],input[type=search],select,textarea{width:100%;padding:9px;border:1px solid var(--field);border-radius:4px;font:inherit}
-.errorlist{color:#991B1B;list-style:none;padding:0;margin:4px 0}
-.msg{padding:10px 14px;border:1px solid var(--line);border-left-width:4px;border-radius:4px;background:var(--card);margin-bottom:12px}
-.msg.success{border-color:#15803D}.msg.error{border-color:#B91C1C}.msg.warning{border-color:#D97706}
-.mute{color:var(--mute);font-size:13px}
-dl{display:grid;grid-template-columns:160px 1fr;gap:6px 12px;margin:0}dt{color:var(--mute);font-size:13px}dd{margin:0}
-.photo{width:110px;height:140px;object-fit:cover;border-radius:4px;float:right;margin-left:12px}
-code.link{display:block;word-break:break-all;background:var(--canvas);padding:8px;border-radius:4px;font-size:13px}
-@media(max-width:520px){dl{grid-template-columns:1fr}}
-nav{background:var(--nav);border-bottom:1px solid var(--nav-line)}
-nav a,nav summary,nav strong,nav button,nav a:hover{color:var(--nav-ink)}
-nav .menu a,nav .menu a:hover{color:var(--ink)}nav .menu a.on{background:var(--raised)}
-a:hover,.btn.alt,.btn.alt:hover{color:var(--accent)}
-.btn:hover{background:var(--hover);color:var(--on-brand)}.btn:active{background:var(--press)}
-.btn.alt:hover,.btn.alt:active{background:var(--raised);color:var(--accent)}
-.btn.danger{background:#B91C1C}
-.mute{color:var(--help)}th,.stat span{color:var(--mute)}
-.badge{background:var(--raised);color:var(--mute)}
-.badge.VALID{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-line)}
-.badge.NOT_ISSUED{background:var(--wait-bg);color:var(--wait-ink);border-color:var(--wait-line)}
-.badge.REVOKED,.badge.EXPIRED{background:var(--bad-bg);color:var(--bad-ink);border-color:var(--bad-line)}
-.stat{border-top-width:3px}.stat.amber{border-top-color:#D97706}.stat.green{border-top-color:#16A34A}.stat.blue{border-top-color:#2563EB}.stat.red{border-top-color:#DC2626}
-.badge{border-radius:6px}.badge.SUPERSEDED{background:var(--sup-bg);color:var(--sup-ink);border-color:var(--sup-line)}
-.errorlist{color:var(--bad-ink)}code.link{background:var(--raised)}
-</style>
-{% include "theme/head.html" %}
-<style>
-.utility{position:sticky;top:0;z-index:20;height:36px;border-bottom:2px solid var(--brass)}
-.side{position:fixed;top:36px;bottom:0;left:0;width:248px;background:var(--nav);color:var(--nav-ink);overflow-y:auto;padding:56px 12px 16px;z-index:10;transition:width .2s,transform .2s}
-.side p{font-size:11px;opacity:.65;margin:16px 10px 4px}
-.side a{display:flex;gap:12px;align-items:center;color:var(--nav-ink);padding:9px 10px;border-radius:6px;border-left:3px solid transparent;font-weight:400;font-size:14px}
-.side a:hover{background:#ffffff14;color:#fff;text-decoration:none}.side a.on{background:#ffffff1f;border-left-color:var(--gold);font-weight:600}
-.side svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.side form{margin:8px 0}.side .btn{width:100%}
-.burger{position:fixed;top:46px;left:14px;z-index:11;background:var(--nav);color:#fff;border:1px solid #ffffff55;padding:4px 10px;cursor:pointer}
-.app main{margin-left:248px;max-width:none;padding:32px clamp(16px,3vw,40px)}
-h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px}.grid{gap:16px}
-.mini .side{width:66px}.mini .side p,.mini .side span,.mini .side form{display:none}.mini .app main{margin-left:66px}
-@media(max-width:899px){.side{transform:translateX(-100%);width:248px}.open .side{transform:none}.app main,.mini .app main{margin-left:0;padding-top:56px}.mini .side{width:248px}.mini .side p,.mini .side span,.mini .side form{display:revert}}
-.side{scrollbar-width:thin;scrollbar-color:#ffffff33 transparent}
-.guest main{max-width:none;padding:0}.guest main>.msg{margin:12px}
-.split{display:grid;grid-template-columns:1.25fr 1fr;min-height:calc(100vh - 36px)}
-.hero{color:#fff;padding:clamp(24px,4vw,56px);display:flex;gap:28px;align-items:flex-end;justify-content:space-between}
-.hero h2{font-size:clamp(1.6rem,3vw,2.6rem);line-height:1.15;margin:0 0 12px}.hero i{display:block;width:64px;height:4px;background:var(--gold);margin-bottom:18px}
-.hero img{width:min(34%,230px);border:1px solid #EAB30888;border-radius:10px;box-shadow:0 18px 40px #0008}
-.auth{background:var(--card);display:flex;align-items:center;justify-content:center;padding:32px 20px}
-.auth>div{width:100%;max-width:380px}.auth input{padding:12px}.auth .btn{width:100%;padding:12px}
-@media(max-width:899px){.split{grid-template-columns:1fr}.hero{min-height:200px}.hero img{display:none}}
+  :root{--brand:#0b5d3b;--bg:#f4f5f7;--line:#e2e4e8;--mute:#667}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,sans-serif;background:var(--bg);margin:0;color:#1a1a1a;line-height:1.45}
+  nav{background:var(--brand);color:#fff;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 16px}
+  nav a{color:#fff;text-decoration:none;opacity:.9;padding:4px 0}
+  nav a:hover{opacity:1;text-decoration:underline}
+  nav .sp{flex:1}
+  nav form{display:inline;margin:0}
+  nav button{background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer}
+  main{max-width:900px;margin:0 auto;padding:16px}
+  .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+  h1{font-size:1.4rem;margin:8px 0 14px}h2{font-size:1.05rem;margin:0 0 10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+  .stat{background:#fff;border-radius:12px;padding:14px;text-align:center;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+  .stat b{display:block;font-size:1.7rem}.stat span{color:var(--mute);font-size:.8rem}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:.75rem;text-transform:uppercase;color:var(--mute)}
+  .scroll{overflow-x:auto}
+  .badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.75rem;font-weight:600;color:#fff}
+  .SUPERSEDED{background:#6b5b95}.VALID{background:#1b8a3a}.EXPIRED{background:#b7791f}.REVOKED{background:#b42318}.NOT_ISSUED{background:#667}
+  .btn{display:inline-block;padding:9px 16px;border-radius:8px;border:0;background:var(--brand);color:#fff;text-decoration:none;font-size:.95rem;cursor:pointer}
+  .btn.alt{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+  .btn.danger{background:#b42318}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  label{display:block;font-weight:600;font-size:.85rem;margin:12px 0 4px}
+  input[type=text],input[type=password],input[type=number],input[type=date],input[type=search],select,textarea{width:100%;padding:10px;border:1px solid #c9ccd2;border-radius:8px;font-size:1rem}
+  .errorlist{color:#b42318;list-style:none;padding:0;margin:4px 0}
+  .msg{padding:10px 14px;border-radius:8px;margin-bottom:10px}
+  .msg.success{background:#e3f4e8;color:#14532d}.msg.error{background:#fde8e6;color:#7a1710}.msg.warning{background:#fff4d6}
+  .mute{color:var(--mute);font-size:.85rem}
+  dl{display:grid;grid-template-columns:140px 1fr;gap:6px 10px;margin:0}dt{color:var(--mute);font-size:.85rem}dd{margin:0}
+  .photo{width:110px;height:140px;object-fit:cover;border-radius:8px;float:right;margin-left:12px}
+  code.link{display:block;word-break:break-all;background:#f0f1f3;padding:8px;border-radius:6px;font-size:.8rem}
+  @media(max-width:520px){dl{grid-template-columns:1fr}dt{margin-top:6px}}
 </style>
 </head>
-<body class="{% if locked %}locked{% elif user.is_authenticated %}app{% else %}guest{% endif %}">
-<script>try{if(localStorage.getItem("mini")==="1")document.documentElement.classList.add("mini")}catch(e){}</script>
-<div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" style="fill:var(--brass)" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> Official Government Document Verification &amp; Registry Portal<span class="themes" role="group" aria-label="Colour theme"><button type="button" data-mode="light" aria-pressed="false">Light</button><button type="button" data-mode="dark" aria-pressed="false">Dark</button><button type="button" data-mode="system" aria-pressed="false">System</button></span></div>
-{% if user.is_authenticated and not locked %}
-<button class="burger" type="button" aria-label="Toggle menu" onclick="var r=document.documentElement.classList;if(innerWidth<900){r.toggle('open')}else{r.toggle('mini');try{localStorage.setItem('mini',r.contains('mini')?1:0)}catch(e){}}">&#9776;</button>
-<aside class="side">{% with u=request.resolver_match.url_name %}
-<p>Registry</p><a href="{% url 'portal:dashboard' %}" title="Dashboard" {% if u == "dashboard" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 12h8v9h-8zM3 15h8v6H3z"/></svg><span>Dashboard</span></a><a href="{% url 'portal:doc_list' %}" title="Documents" {% if u == "doc_list" or u == "doc_detail" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8"/></svg><span>Documents</span></a><a href="{% url 'portal:doc_new' %}" title="Issue document" {% if u == "doc_new" or u == "doc_new_type" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Issue document</span></a><a href="{% url 'portal:legacy_new' %}" title="Register old paper" {% if u == "legacy_new" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span>Register old paper</span></a>
-<p>Insight</p><a href="{% url 'portal:analytics' %}" title="Analytics" {% if u == "analytics" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Analytics</span></a><a href="{% url 'portal:reports' %}" title="Reports" {% if u == "reports" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 22V3h13l-3 5 3 5H5"/></svg><span>Reports</span></a>
-{% if is_ministry_admin or user.is_superuser %}<a href="{% url 'portal:exports' %}" title="Exports" {% if u == "exports" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Exports</span></a><p>System</p><a href="{% url 'portal:design_list' %}" title="Design" {% if u == "design_list" or u == "design_edit" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1L20 7l-3-3L5 16z"/></svg><span>Design</span></a>{% endif %}
-{% if user.is_superuser %}<a href="{% url 'portal:health' %}" title="Health" {% if u == "health" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Health</span></a><a href="/admin/" title="Ministries &amp; users" {% if u == "admin" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6"/></svg><span>Ministries &amp; users</span></a>{% endif %}
-<p>Account</p><a href="{% url 'portal:twofa_setup' %}" title="Two-factor login"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></svg><span>{{ user.get_username }}</span></a>
-<form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<button class="btn alt"><span>Log out</span></button></form>
-{% endwith %}</aside>
+<body>
+{% if user.is_authenticated %}
+<nav>
+  <strong>Document Portal</strong>
+  <a href="{% url 'portal:dashboard' %}">Dashboard</a>
+  <a href="{% url 'portal:doc_list' %}">Documents</a>
+  <a href="{% url 'portal:doc_new' %}">+ New</a>
+  <a href="{% url 'portal:legacy_new' %}">Register old paper</a>
+  <a href="{% url 'portal:analytics' %}">Analytics</a>
+  <a href="{% url 'portal:reports' %}">Reports</a>
+  {% if is_ministry_admin or user.is_superuser %}<a href="{% url 'portal:exports' %}">Exports</a><a href="{% url 'portal:design_list' %}">Design</a>{% endif %}
+  {% if user.is_superuser %}<a href="{% url 'portal:health' %}">Health</a>{% endif %}
+  <span class="sp"></span>
+  <a href="{% url 'portal:twofa_setup' %}" title="Two-factor login">{{ user.get_username }} &#128274;</a>
+  <form method="post" action="{% url 'portal:logout' %}">{% csrf_token %}<button>Log out</button></form>
+</nav>
 {% endif %}
 <main>
   {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}

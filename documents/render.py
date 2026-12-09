@@ -6,8 +6,6 @@ Look and feel is controlled per document type by DocumentType.layout_config (see
 """
 import hashlib
 import io
-
-from django.core.files.storage import default_storage
 import math
 from urllib.parse import urlparse
 
@@ -45,6 +43,22 @@ DEFAULT_CFG = {
     "signature_label": "",       # blank = ministry signatory title
     "font_size": 11,
     "qr_side": "right",          # right | left
+    # framed certificate (A4 landscape)
+    "cert_head_so": "DOWLADDA PUNTLAND\nEE SOOMAALIYA",
+    "cert_sub_so": "",           # italic lines under the Somali heading
+    "cert_head_en": "PUNTLAND STATE OF SOMALIA",
+    "cert_sub_en": "",           # blank = ministry name
+    "cert_title_so": "SHAHAADADA",
+    "cert_title_en": "CERTIFICATE",
+    "cert_name_label": "Magaca Buuxa",
+    "cert_sig_so": "",           # signatory title in Somali
+    "cert_sig_en": "",           # blank = ministry signatory title
+    "cert_date_label": "Taariikhda la bixiyay",
+    "cert_number_label": "Diiwaangelinta No.",
+    "cert_show_watermark": True,
+    "cert_show_stamp": True,
+    "cert_stamp_top": "PUNTLAND STATE OF SOMALIA",
+    "cert_stamp_bottom": "",     # blank = ministry name
 }
 
 
@@ -55,18 +69,6 @@ def cfg(doc_type):
 
 
 # ---------- helpers ----------
-def _background(c, k, W, H):
-    """Draw the imported artwork over the whole page. False if there is none."""
-    name = k.get("background")
-    if not name:
-        return False
-    try:
-        with default_storage.open(name, "rb") as f:
-            c.drawImage(ImageReader(io.BytesIO(f.read())), 0, 0, W, H)
-        return True
-    except FileNotFoundError:
-        return False
-
 def _color(ministry, k):
     for value in (k.get("accent_color"), ministry.primary_color, "#0b5d3b"):
         try:
@@ -75,17 +77,42 @@ def _color(ministry, k):
             continue
 
 
-def _image(field, override=None):
-    """ImageReader from bytes (design preview) or from the file storage; None if missing."""
+def _bytes(field, override=None):
     try:
         if override:
-            return ImageReader(io.BytesIO(override))
+            return override
         if field and field.name:
             with field.storage.open(field.name, "rb") as f:
-                return ImageReader(io.BytesIO(f.read()))
+                return f.read()
     except Exception:
         pass
     return None
+
+
+def _image(field, override=None):
+    """ImageReader from bytes (design preview) or from the file storage; None if missing."""
+    data = _bytes(field, override)
+    try:
+        return ImageReader(io.BytesIO(data)) if data else None
+    except Exception:
+        return None
+
+
+def _faded(field, factor=0.08):
+    """The logo as a very pale watermark (alpha scaled down)."""
+    data = _bytes(field)
+    if not data:
+        return None
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data)).convert("RGBA")
+        alpha = im.getchannel("A").point(lambda a: int(a * factor))
+        im.putalpha(alpha)
+        out = io.BytesIO()
+        im.save(out, "PNG")
+        return ImageReader(io.BytesIO(out.getvalue()))
+    except Exception:
+        return None
 
 
 def _fmt(dt):
@@ -179,13 +206,9 @@ def _card_front(c, doc, k):
     title = (k["title_text"] or doc.ministry.name).upper()
     subtitle = k["subtitle_text"] or doc.doc_type.name
 
-    art = _background(c, k, W, H)
-    if not art:
-        _pattern(c, 0, 0, W, H - 13 * mm, brand)
+    _pattern(c, 0, 0, W, H - 13 * mm, brand)
 
-    if art:
-        pass  # the artwork supplies the header
-    elif k["card_style"] == "line":
+    if k["card_style"] == "line":
         c.setFillColor(brand)
         c.rect(0, H - 1.6 * mm, W, 1.6 * mm, stroke=0, fill=1)
         tx = 3 * mm
@@ -223,7 +246,8 @@ def _card_front(c, doc, k):
     c.drawString(x, y, doc.holder_name[:30])
     y -= 5 * mm
     data = doc.data or {}
-    wanted = [s.strip() for s in k["front_fields"].split(",") if s.strip()] or list(data)[:4]
+    wanted = [s.strip() for s in k["front_fields"].split(",") if s.strip()] or \
+        [key for key, _ in doc.doc_type.field_items() if key in data][:4]
     c.setFont("Helvetica", 6.5)
     for key in [w for w in wanted if w in data][:5]:
         c.setFillColor(HexColor("#555555"))
@@ -302,24 +326,22 @@ def _letter(c, doc, k):
     margin = 20 * mm
     size = max(9, min(14, int(k["font_size"] or 11)))
 
-    art = _background(c, k, W, H)
-    if not art:
-        _pattern(c, 0, 14 * mm, W, H - 22 * mm, brand)
-        c.setFillColor(brand)
-        c.rect(0, H - 8 * mm, W, 8 * mm, stroke=0, fill=1)
-        tx = margin
-        if logo:
-            _fit_image(c, logo, margin, H - 38 * mm, 22 * mm, 22 * mm)
-            tx = margin + 26 * mm
-        c.setFillColor(black)
-        c.setFont("Helvetica-Bold", 15)
-        c.drawString(tx, H - 25 * mm, (k["title_text"] or doc.ministry.name)[:60])
-        c.setFont("Helvetica", 9)
-        c.setFillColor(HexColor("#555555"))
-        c.drawString(tx, H - 31 * mm, k["letter_subtitle"][:80])
-        c.setStrokeColor(brand)
-        c.setLineWidth(1)
-        c.line(margin, H - 42 * mm, W - margin, H - 42 * mm)
+    _pattern(c, 0, 14 * mm, W, H - 22 * mm, brand)
+    c.setFillColor(brand)
+    c.rect(0, H - 8 * mm, W, 8 * mm, stroke=0, fill=1)
+    tx = margin
+    if logo:
+        _fit_image(c, logo, margin, H - 38 * mm, 22 * mm, 22 * mm)
+        tx = margin + 26 * mm
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(tx, H - 25 * mm, (k["title_text"] or doc.ministry.name)[:60])
+    c.setFont("Helvetica", 9)
+    c.setFillColor(HexColor("#555555"))
+    c.drawString(tx, H - 31 * mm, k["letter_subtitle"][:80])
+    c.setStrokeColor(brand)
+    c.setLineWidth(1)
+    c.line(margin, H - 42 * mm, W - margin, H - 42 * mm)
 
     c.setFillColor(black)
     c.setFont("Helvetica", 9)
@@ -364,15 +386,295 @@ def _letter(c, doc, k):
     c.setFillColor(HexColor("#555555"))
     c.drawCentredString(qx + qr / 2, 29.5 * mm, "Scan to verify, or type this code")
 
-    if not art:
-        c.setFillColor(brand)
-        c.rect(0, 0, W, 14 * mm, stroke=0, fill=1)
-        c.setFillColor(white)
-        c.setFont("Helvetica", 7.5)
-        footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
-                                      "with matching details.")
-        c.drawCentredString(W / 2, 7.5 * mm, footer[:140])
-        _microprint(c, margin, 3 * mm, W - 2 * margin, f"{doc.ministry.slug.upper()} {_ref(doc)}", white)
+    c.setFillColor(brand)
+    c.rect(0, 0, W, 14 * mm, stroke=0, fill=1)
+    c.setFillColor(white)
+    c.setFont("Helvetica", 7.5)
+    footer = k["footer_text"] or (f"Genuine only if the verification page at {urlparse(url).netloc} shows VALID "
+                                  "with matching details.")
+    c.drawCentredString(W / 2, 7.5 * mm, footer[:140])
+    _microprint(c, margin, 3 * mm, W - 2 * margin, f"{doc.ministry.slug.upper()} {_ref(doc)}", white)
+
+
+
+# ---------- framed certificate (A4 landscape): birth, marriage, death certificates, etc. ----------
+CERT_SIZE = (297 * mm, 210 * mm)
+NAVY = HexColor("#16327a")
+BLUE = HexColor("#1f5fbf")
+
+
+def _arc_text(c, text, cx, cy, r, center_deg, font, size, top=True, spacing=0.0):
+    """Draw text along a circle. top=True reads clockwise over the top; top=False reads along the bottom."""
+    c.setFont(font, size)
+    widths = [stringWidth(ch, font, size) for ch in text]
+    total = sum(widths) + spacing * (len(text) - 1)
+    span = total / r
+    if top:
+        a = math.radians(center_deg) + span / 2
+        for ch, w in zip(text, widths):
+            mid = a - (w / 2) / r
+            c.saveState()
+            c.translate(cx + r * math.cos(mid), cy + r * math.sin(mid))
+            c.rotate(math.degrees(mid) - 90)
+            c.drawCentredString(0, 0, ch)
+            c.restoreState()
+            a -= (w + spacing) / r
+    else:
+        a = math.radians(center_deg) - span / 2
+        rr = r + size * 0.72
+        for ch, w in zip(text, widths):
+            mid = a + (w / 2) / r
+            c.saveState()
+            c.translate(cx + rr * math.cos(mid), cy + rr * math.sin(mid))
+            c.rotate(math.degrees(mid) + 90)
+            c.drawCentredString(0, 0, ch)
+            c.restoreState()
+            a += (w + spacing) / r
+
+
+def _star(c, cx, cy, r_out, fill=1):
+    p = c.beginPath()
+    for i in range(10):
+        ang = math.radians(90 + i * 36)
+        rad = r_out if i % 2 == 0 else r_out * 0.4
+        x, y = cx + rad * math.cos(ang), cy + rad * math.sin(ang)
+        p.moveTo(x, y) if i == 0 else p.lineTo(x, y)
+    p.close()
+    c.drawPath(p, stroke=0, fill=fill)
+
+
+def _stamp(c, cx, cy, R, top_text, bottom_text, color=HexColor("#1b4db0")):
+    """Round blue official stamp drawn with vector text."""
+    c.saveState()
+    c.setStrokeColor(color)
+    c.setFillColor(color)
+    c.setStrokeAlpha(0.85)
+    c.setFillAlpha(0.85)
+    c.setLineWidth(1.3)
+    c.circle(cx, cy, R, stroke=1, fill=0)
+    c.setLineWidth(0.5)
+    c.circle(cx, cy, R - 1.6 * mm, stroke=1, fill=0)
+    c.circle(cx, cy, R - 8.6 * mm, stroke=1, fill=0)
+    rt = R - 5.4 * mm
+
+    def fit(text, max_deg, base=6.2):
+        # shrink the type so the text never reaches the side stars
+        width = sum(stringWidth(ch, "Helvetica-Bold", base) for ch in text) + 0.5 * (len(text) - 1)
+        return min(base, base * math.radians(max_deg) * rt / max(width, 1))
+
+    top_text, bottom_text = top_text[:60], bottom_text[:46]
+    st, sb = fit(top_text, 150), fit(bottom_text, 130)
+    _arc_text(c, top_text, cx, cy, rt, 90, "Helvetica-Bold", st, top=True, spacing=0.5)
+    _arc_text(c, bottom_text, cx, cy, rt - sb * 0.72, 270, "Helvetica-Bold", sb, top=False, spacing=0.5)
+    _star(c, cx - (R - 5.0 * mm), cy, 1.5 * mm)
+    _star(c, cx + (R - 5.0 * mm), cy, 1.5 * mm)
+    _star(c, cx, cy + 1.2 * mm, 5.5 * mm)
+    c.restoreState()
+
+
+def _rosette(c, cx, cy, R, color, alpha=0.12):
+    c.saveState()
+    c.setStrokeColor(color)
+    c.setStrokeAlpha(alpha)
+    c.setLineWidth(0.3)
+    for k in range(9):
+        rad = R * (0.35 + 0.65 * k / 8)
+        p = c.beginPath()
+        for i in range(0, 361, 3):
+            t = math.radians(i)
+            rr = rad * (1 + 0.07 * math.sin(14 * t + k * 0.5))
+            x, y = cx + rr * math.cos(t), cy + rr * math.sin(t)
+            p.moveTo(x, y) if i == 0 else p.lineTo(x, y)
+        p.close()
+        c.drawPath(p, stroke=1, fill=0)
+    c.restoreState()
+
+
+def _fit_text(c, text, font, size, max_w, min_size=8):
+    while size > min_size and stringWidth(text, font, size) > max_w:
+        size -= 0.5
+    c.setFont(font, size)
+    return text
+
+
+def _cert_date(value):
+    try:
+        y, m, d = str(value)[:10].split("-")
+        return f"{d}/{m}/{y}"
+    except ValueError:
+        return str(value)
+
+
+def _certificate(c, doc, k):
+    W, H = CERT_SIZE
+    brand = _color(doc.ministry, k)
+    url = verify_url(doc)
+    logo = _image(doc.ministry.logo) if k["show_logo"] else None
+    pale = HexColor("#eef4fc")
+
+    # background, guilloche waves and rosette
+    c.setFillColor(pale)
+    c.rect(0, 0, W, H, stroke=0, fill=1)
+    _pattern(c, 0, 8 * mm, W, H - 16 * mm, BLUE)
+    _rosette(c, W - 40 * mm, H * 0.40, 30 * mm, BLUE)
+    _rosette(c, 40 * mm, H * 0.40, 22 * mm, BLUE, 0.08)
+    if k["cert_show_watermark"] and k["show_logo"]:
+        wm = _faded(doc.ministry.logo)
+        if wm:
+            _fit_image(c, wm, W / 2 - 55 * mm, 45 * mm, 110 * mm, 110 * mm)
+
+    # decorative blue border
+    band = 7 * mm
+    c.setFillColor(BLUE)
+    c.rect(0, 0, W, H, stroke=0, fill=1)
+    c.setFillColor(pale)
+    c.rect(band, band, W - 2 * band, H - 2 * band, stroke=0, fill=1)
+    c.saveState()
+    c.setStrokeColor(white)
+    c.setStrokeAlpha(0.55)
+    c.setLineWidth(0.35)
+    for k2 in range(3):
+        for edge in (0, 1):
+            y0 = (band / 2 - 1.2 * mm + k2 * 1.2 * mm) if edge == 0 else (H - band / 2 - 1.2 * mm + k2 * 1.2 * mm)
+            p = c.beginPath()
+            for x in range(0, int(W) + 1, 3):
+                yy = y0 + 0.9 * mm * math.sin(x / 5.0 + k2)
+                p.moveTo(x, yy) if x == 0 else p.lineTo(x, yy)
+            c.drawPath(p, stroke=1, fill=0)
+        for edge in (0, 1):
+            x0 = (band / 2 - 1.2 * mm + k2 * 1.2 * mm) if edge == 0 else (W - band / 2 - 1.2 * mm + k2 * 1.2 * mm)
+            p = c.beginPath()
+            for y in range(0, int(H) + 1, 3):
+                xx = x0 + 0.9 * mm * math.sin(y / 5.0 + k2)
+                p.moveTo(xx, y) if y == 0 else p.lineTo(xx, y)
+            c.drawPath(p, stroke=1, fill=0)
+    c.restoreState()
+    c.setStrokeColor(BLUE)
+    c.setLineWidth(0.8)
+    c.rect(band + 1.5 * mm, band + 1.5 * mm, W - 2 * band - 3 * mm, H - 2 * band - 3 * mm, stroke=1, fill=0)
+
+    # header: Somali left, emblem centre, English right
+    def head_block(cx, head, sub, head_font="Helvetica-Bold", sub_font="Helvetica-BoldOblique"):
+        y = H - 22 * mm
+        c.setFillColor(NAVY)
+        for line in head.split("\n"):
+            c.setFont(head_font, 15)
+            c.drawCentredString(cx, y, line)
+            y -= 6.4 * mm
+        c.setFillColor(HexColor("#1d4fb3"))
+        for line in sub.split("\n"):
+            if line.strip():
+                c.setFont(sub_font, 12)
+                c.drawCentredString(cx, y, line)
+                y -= 5.6 * mm
+
+    head_block(W * 0.235, k["cert_head_so"], k["cert_sub_so"])
+    head_block(W * 0.765, k["cert_head_en"], k["cert_sub_en"] or doc.ministry.name)
+    if logo:
+        _fit_image(c, logo, W / 2 - 19 * mm, H - 50 * mm, 38 * mm, 38 * mm)
+    c.setStrokeColor(BLUE)
+    c.setLineWidth(0.6)
+    c.line(18 * mm, H - 53 * mm, W - 18 * mm, H - 53 * mm)
+
+    # title banner
+    bw, bh = 175 * mm, 21 * mm
+    bx, by = (W - bw) / 2, H - 79 * mm
+    c.setFillColor(HexColor("#123f8f"))
+    c.roundRect(bx, by, bw, bh, 5 * mm, stroke=0, fill=1)
+    c.setFillColor(white)
+    c.setFont("Helvetica-Bold", 25)
+    c.drawCentredString(W / 2, by + 10.8 * mm, k["cert_title_so"])
+    spaced = k["cert_title_en"]
+    t = c.beginText()
+    t.setFont("Helvetica-Bold", 12)
+    t.setCharSpace(3)
+    t.setTextOrigin(W / 2 - (stringWidth(spaced, "Helvetica-Bold", 12) + 3 * len(spaced)) / 2, by + 3.6 * mm)
+    t.textOut(spaced)
+    c.saveState()
+    c.drawText(t)
+    c.restoreState()  # keeps the letter-spacing from leaking into later text
+
+    # details panel
+    rows = [(k["cert_name_label"], doc.holder_name)]
+    data = doc.data or {}
+    for key, spec in doc.doc_type.field_items():
+        if key in data:
+            label = spec.get("label") if isinstance(spec, dict) else None
+            kind = spec.get("type", "text") if isinstance(spec, dict) else spec
+            value = _cert_date(data[key]) if kind == "date" else data[key]
+            rows.append((label or key.replace("_", " ").title(), str(value)))
+    if doc.serial_number:
+        rows.append((k["cert_number_label"], doc.serial_number))
+    px, pw = 20 * mm, W - 40 * mm
+    ptop, pbot = by - 4 * mm, 61 * mm
+    c.setFillColor(white)
+    c.setFillAlpha(0.55)
+    c.roundRect(px, pbot, pw, ptop - pbot, 4 * mm, stroke=0, fill=1)
+    c.setFillAlpha(1)
+    c.setStrokeColor(BLUE)
+    c.setLineWidth(0.5)
+    c.roundRect(px, pbot, pw, ptop - pbot, 4 * mm, stroke=1, fill=0)
+    pitch = max(6.8 * mm, min(10 * mm, (ptop - pbot - 6 * mm) / max(len(rows), 1)))
+    y = ptop - 3 * mm - pitch * 0.72
+    for label, value in rows[:9]:
+        c.setFillColor(NAVY)
+        c.setFont("Times-Bold", 14.5)
+        c.drawString(px + 10 * mm, y, label)
+        c.setFillColor(black)
+        c.drawString(px + 78 * mm, y, ":")
+        c.setFillColor(HexColor("#111111"))
+        _fit_text(c, value, "Times-Bold", 16, pw - 96 * mm)
+        c.drawString(px + 90 * mm, y, value)
+        y -= pitch
+
+    # bottom row: QR + codes (left), stamp (centre), signature (right)
+    qr = 34 * mm
+    draw_qr(c, url, 20 * mm, 22 * mm, qr)
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 7.5)
+    c.drawCentredString(20 * mm + qr / 2, 17.8 * mm, _short(doc))
+    c.setFont("Helvetica", 6)
+    c.setFillColor(HexColor("#445"))
+    c.drawCentredString(20 * mm + qr / 2, 14.3 * mm, f"Security code {check_code(doc)}")
+
+    if k["cert_show_stamp"]:
+        stamp_img = _image(doc.ministry.stamp_image) if getattr(doc.ministry, "stamp_image", None) else None
+        if stamp_img:
+            _fit_image(c, stamp_img, W / 2 - 21 * mm, 17 * mm, 42 * mm, 42 * mm)
+        else:
+            _stamp(c, W / 2, 38 * mm, 21 * mm, k["cert_stamp_top"], k["cert_stamp_bottom"] or doc.ministry.name.upper())
+
+    sx0, sx1 = W - 98 * mm, W - 20 * mm
+    sig = _image(doc.ministry.signature_image) if getattr(doc.ministry, "signature_image", None) else None
+    if sig:
+        _fit_image(c, sig, sx0 + 8 * mm, 36 * mm, 60 * mm, 20 * mm)
+    c.setStrokeColor(black)
+    c.setLineWidth(0.6)
+    c.line(sx0, 35.5 * mm, sx1, 35.5 * mm)
+    cx = (sx0 + sx1) / 2
+    c.setFillColor(black)
+    sig_so = k["cert_sig_so"]
+    sig_en = k["cert_sig_en"] or doc.ministry.signatory_title or ""
+    yy = 30.5 * mm
+    if sig_so:
+        c.setFont("Times-Bold", 12.5)
+        c.drawCentredString(cx, yy, sig_so)
+        yy -= 5 * mm
+    if sig_en:
+        c.setFont("Times-Italic", 11.5)
+        c.drawCentredString(cx, yy, sig_en)
+        yy -= 5 * mm
+    c.setFont("Helvetica", 7)
+    c.setFillColor(HexColor("#445"))
+    c.drawCentredString(cx, max(yy, 15 * mm), f"{k['cert_date_label']}: {_fmt(doc.issued_at)}   Ref {_ref(doc)}")
+
+    # footer notice + microprint
+    c.setFont("Helvetica", 6.3)
+    c.setFillColor(HexColor("#445"))
+    footer = k["footer_text"] or (f"Genuine only if the page at {urlparse(url).netloc} shows VALID with the same name "
+                                  "and registration number.")
+    c.drawCentredString(W / 2, 11 * mm, footer[:150])
+    _microprint(c, band + 3 * mm, band + 2 * mm, W - 2 * band - 6 * mm, f"{doc.ministry.slug.upper()} {_ref(doc)}", brand)
 
 
 # ---------- QR sticker for registered paper documents ----------
@@ -435,6 +737,12 @@ def build_pdf(doc, preview=False) -> bytes:
         _label(c, doc, k)
         if preview:
             _watermark(c, *LABEL_SIZE)
+        c.showPage()
+    elif doc.doc_type.layout == "certificate":
+        c = canvas.Canvas(buf, pagesize=CERT_SIZE, invariant=1)
+        _certificate(c, doc, k)
+        if preview:
+            _watermark(c, *CERT_SIZE)
         c.showPage()
     elif doc.doc_type.layout == "letter":
         c = canvas.Canvas(buf, pagesize=A4, invariant=1)

@@ -1,0 +1,45 @@
+# PRODUCTION settings for a VPS. Copy to .env on the server:   cp env_production.txt .env   &&   chmod 600 .env
+# Replace every CHANGE-ME. Never commit this file.
+
+# --- You must edit ---
+# Address people will use (no https://, no slash), pointing at this server in DNS
+DOMAIN=CHANGE-ME-verify.yourdomain.gov
+# Email for HTTPS certificate notices
+ACME_EMAIL=CHANGE-ME@yourdomain.gov
+
+# --- Generated for you (keep a copy offline) ---
+DJANGO_SECRET_KEY=CHANGE-ME-long-random-string
+# NEVER change after documents are printed: every existing QR would stop working
+VERIFY_SIGNING_KEY=CHANGE-ME-40-plus-random-characters
+POSTGRES_DB=puntland_verify
+POSTGRES_USER=verify
+POSTGRES_PASSWORD=CHANGE-ME-letters-and-numbers-only
+
+# --- First super admin (created at first start; remove the password line afterwards) ---
+DJANGO_SUPERUSER_USERNAME=superadmin
+DJANGO_SUPERUSER_PASSWORD=CHANGE-ME-strong-password
+DJANGO_SUPERUSER_EMAIL=CHANGE-ME@yourdomain.gov
+
+# --- Behaviour ---
+# off | superuser | all   (all = every staff member must use an authenticator app)
+REQUIRE_2FA=all
+SEED_DEMO=0
+# Create the Garowe Local Government tenant and its Birth Certificate template at start (safe to repeat)
+SEED_GAROWE=1
+SEED_GAROWE_STAFF=0
+FILE_STORAGE=filesystem
+WEB_CONCURRENCY=3
+# Caddy is the only proxy in front of the app
+TRUSTED_PROXY_HOPS=1
+
+# --- PDF digital signature ---
+PDF_SIGNING=1
+# For a TRUSTED signature put the government certificate (.p12) here as one base64 line, e.g.:  base64 -w0 cert.p12
+# PDF_SIGN_P12_BASE64=
+# PDF_SIGN_P12_PASSWORD=
+
+# --- Backups ---
+BACKUP_TOKEN=CHANGE-ME-long-random-string
+# BACKUP_DIR=/var/backups/puntland-verify
+# BACKUP_KEEP_DAYS=14
+# RCLONE_REMOTE=myremote:puntland-backups
