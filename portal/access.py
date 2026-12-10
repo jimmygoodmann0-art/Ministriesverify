@@ -2,7 +2,6 @@
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q
 from django.core.exceptions import PermissionDenied
 
 from documents.models import Document
@@ -23,21 +22,28 @@ def has_role(user, ministry_id, role):
     return "admin" in roles or role in roles
 
 
-def ministry_ids(user, role=None):
+def all_ministry_ids(user, role=None):
+    """Every organisation the user may work in, ignoring the Local Government / Ministries switch."""
     if user.is_superuser:
         return list(Ministry.objects.filter(is_active=True).values_list("id", flat=True))
     return [mid for mid, roles in role_map(user).items()
             if role is None or "admin" in roles or role in roles]
 
 
-def visible_documents(user):
+def ministry_ids(user, role=None):
+    """Organisations the user works in, narrowed to the selected section (Local Government or Ministries).
+    Every list, form, statistic and export in the portal uses this, so the two sections never mix."""
     from ministries.groups import ALL, LOCAL, current_section, local_slugs
-    qs = Document.objects.filter(ministry_id__in=ministry_ids(user))
+    ids = all_ministry_ids(user, role)
     section = current_section.get()
-    if section != ALL:  # the "Local Government" / "Ministries" switch at the top of the portal
-        local = Q(ministry__slug__in=local_slugs())
-        qs = qs.filter(local) if section == LOCAL else qs.exclude(local)
-    return (qs
+    if section == ALL or not ids:
+        return ids
+    local = set(Ministry.objects.filter(pk__in=ids, slug__in=local_slugs()).values_list("pk", flat=True))
+    return [i for i in ids if (i in local) == (section == LOCAL)]
+
+
+def visible_documents(user):
+    return (Document.objects.filter(ministry_id__in=ministry_ids(user))
             .select_related("ministry", "doc_type", "created_by", "approved_by"))
 
 
@@ -45,7 +51,7 @@ def staff_required(view):
     @wraps(view)
     @login_required
     def wrapper(request, *args, **kwargs):
-        if not ministry_ids(request.user):
+        if not all_ministry_ids(request.user):
             raise PermissionDenied("Your account is not assigned to any ministry yet.")
         return view(request, *args, **kwargs)
     return wrapper

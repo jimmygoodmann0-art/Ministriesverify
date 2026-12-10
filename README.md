@@ -152,5 +152,6 @@ Every such action is recorded in the audit log with the user name. Create more s
 ## Local Government and Ministries (presentation split)
 
 - Organisations listed in `LOCAL_GOVERNMENT_SLUGS` (comma separated, default `garowe-local-government`) are **Local Government**; all others are **Ministries**. To add a municipality, add its slug on Render. No database change.
-- Staff who can access both groups see tabs at the top of the portal (Everything / Local Government / Ministries). The choice is remembered and filters documents, applications, statistics and exports. Staff of only one group see no tabs and only their own work, as before.
+- Staff who can access both groups see tabs at the top of the portal (Everything / Local Government / Ministries). The choice is remembered and narrows everything: documents, issuing forms and document types, applications, design, statistics, alerts and exports. In one section you see nothing from the other. Staff of only one group see no tabs and only their own work, as before.
 - The public "apply online" page and the public statistics page list the two groups separately.
+- **Look per group**: Local Government staff get a green portal with the Garowe logo; ministry staff get a blue portal with the Puntland arms. Staff in only one group always get their group's look; staff in both get the look of the selected tab. Edit colours and titles in `portal/branding.py`.

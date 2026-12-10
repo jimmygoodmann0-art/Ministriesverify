@@ -69,3 +69,13 @@ class SectionTests(TestCase):
         token = current_section.set(MINISTRIES)
         self.assertEqual([d.ministry.slug for d in visible_documents(user)], ["ministry-of-endowments"])
         current_section.reset(token)
+
+
+class BrandingTests(TestCase):
+    def test_each_group_gets_its_own_look(self):
+        from .branding import brand_for
+        self.assertEqual(brand_for({"garowe-local-government"}, "all")["key"], "local")
+        self.assertEqual(brand_for({"ministry-of-endowments"}, "all")["key"], "ministries")
+        both = {"garowe-local-government", "ministry-of-endowments"}
+        self.assertIsNone(brand_for(both, "all"))
+        self.assertEqual(brand_for(both, "ministries")["key"], "ministries")

@@ -1,4 +1,4 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -74,6 +74,8 @@ a:hover,.btn.alt,.btn.alt:hover{color:var(--accent)}
 .errorlist{color:var(--bad-ink)}code.link{background:var(--raised)}
 </style>
 {% include "theme/head.html" %}
+{% if brand %}<style>{{ brand.css|safe }}
+.brandbox{display:flex;gap:10px;align-items:center;padding:6px 10px 14px;border-bottom:1px solid #ffffff22;margin-bottom:6px}.brandbox img{width:42px;height:42px;object-fit:contain;background:#fff;border-radius:8px;padding:3px}.brandbox b{font-size:13px;line-height:1.25}.mini .brandbox b{display:none}</style>{% endif %}
 <style>
 .utility{position:sticky;top:0;z-index:20;height:36px;border-bottom:2px solid var(--brass)}
 .side{position:fixed;top:36px;bottom:0;left:0;width:248px;background:var(--nav);color:var(--nav-ink);overflow-y:auto;padding:56px 12px 16px;z-index:10;transition:width .2s,transform .2s}
@@ -100,10 +102,10 @@ h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px
 </head>
 <body class="{% if locked %}locked{% elif user.is_authenticated %}app{% else %}guest{% endif %}">
 <script>try{if(localStorage.getItem("mini")==="1")document.documentElement.classList.add("mini")}catch(e){}</script>
-<div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" style="fill:var(--brass)" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> Official Government Document Verification &amp; Registry Portal<span class="themes" role="group" aria-label="Colour theme"><button type="button" data-mode="light" aria-pressed="false">Light</button><button type="button" data-mode="dark" aria-pressed="false">Dark</button><button type="button" data-mode="system" aria-pressed="false">System</button></span></div>
+<div class="utility"><svg width="14" height="14" viewBox="0 0 24 24" style="fill:var(--brass)" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg> {% if brand %}{{ brand.title }}{% else %}Official Government Document Verification &amp; Registry Portal{% endif %}<span class="themes" role="group" aria-label="Colour theme"><button type="button" data-mode="light" aria-pressed="false">Light</button><button type="button" data-mode="dark" aria-pressed="false">Dark</button><button type="button" data-mode="system" aria-pressed="false">System</button></span></div>
 {% if user.is_authenticated and not locked %}
 <button class="burger" type="button" aria-label="Toggle menu" onclick="var r=document.documentElement.classList;if(innerWidth<900){r.toggle('open')}else{r.toggle('mini');try{localStorage.setItem('mini',r.contains('mini')?1:0)}catch(e){}}">&#9776;</button>
-<aside class="side">{% with u=request.resolver_match.url_name %}
+<aside class="side">{% if brand %}<div class="brandbox"><img src="{% static brand.logo %}" alt=""><b>{{ brand.name }}</b></div>{% endif %}{% with u=request.resolver_match.url_name %}
 <p>Registry</p><a href="{% url 'portal:dashboard' %}" title="Dashboard" {% if u == "dashboard" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 12h8v9h-8zM3 15h8v6H3z"/></svg><span>Dashboard</span></a><a href="{% url 'portal:doc_list' %}" title="Documents" {% if u == "doc_list" or u == "doc_detail" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8"/></svg><span>Documents</span></a><a href="{% url 'portal:doc_new' %}" title="Issue document" {% if u == "doc_new" or u == "doc_new_type" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Issue document</span></a><a href="{% url 'portal:applications' %}" title="Online applications" {% if u == "applications" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 8l8 5 8-5"/></svg><span>Online applications</span></a><a href="{% url 'portal:legacy_new' %}" title="Register old paper" {% if u == "legacy_new" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span>Register old paper</span></a>
 <p>Insight</p><a href="{% url 'portal:analytics' %}" title="Analytics" {% if u == "analytics" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Analytics</span></a><a href="{% url 'portal:registry' %}" title="Registry statistics" {% if u == "registry" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M10 4v16"/></svg><span>Registry statistics</span></a><a href="{% url 'portal:expiring' %}" title="Expiring soon" {% if u == "expiring" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg><span>Expiring soon</span></a><a href="{% url 'portal:reports' %}" title="Reports" {% if u == "reports" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 22V3h13l-3 5 3 5H5"/></svg><span>Reports</span></a>
 {% if is_ministry_admin or user.is_superuser %}<a href="{% url 'portal:exports' %}" title="Exports" {% if u == "exports" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Exports</span></a><p>System</p><a href="{% url 'portal:alerts' %}" title="Alerts" {% if u == "alerts" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/></svg><span>Alerts{% if alert_count %} ({{ alert_count }}){% endif %}</span></a><a href="{% url 'portal:security' %}" title="Security" {% if u == "security" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg><span>Security</span></a><a href="{% url 'portal:design_list' %}" title="Design" {% if u == "design_list" or u == "design_edit" %}class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1L20 7l-3-3L5 16z"/></svg><span>Design</span></a>{% endif %}
@@ -114,6 +116,7 @@ h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px
 {% endif %}
 <main>
   {% if show_sections %}<div class="row" style="margin-bottom:14px">{% for key, label in sections %}<a class="btn {% if key != section %}alt{% endif %}" href="?section={{ key }}">{{ label }}</a>{% endfor %}</div>{% endif %}
+  {% if show_sections and section != "all" %}<div style="border-left:5px solid {% if section == 'local' %}#0b5d3b{% else %}#1f4fb5{% endif %};padding:4px 12px;margin-bottom:14px;font-weight:700">{{ section_label }}</div>{% endif %}
   {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>

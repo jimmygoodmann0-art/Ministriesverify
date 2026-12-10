@@ -15,7 +15,8 @@ def nav(request):
     ctx = {"is_ministry_admin": is_admin}
     if is_admin:
         from django.core.cache import cache
-        key = "alert_count_%s" % ("super" if user.is_superuser else user.pk)
+        from ministries.groups import current_section
+        key = "alert_count_%s_%s" % ("super" if user.is_superuser else user.pk, current_section.get())
         n = cache.get(key)
         if n is None:
             try:
