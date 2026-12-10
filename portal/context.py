@@ -11,4 +11,18 @@ def nav(request):
     if request.session.get("otp_user_id") != user.pk and (
             TotpDevice.objects.filter(user=user, confirmed=True).exists() or required_for(user)):
         return {"locked": True}
-    return {"is_ministry_admin": bool(ministry_ids(user, "admin"))}
+    is_admin = bool(ministry_ids(user, "admin"))
+    ctx = {"is_ministry_admin": is_admin}
+    if is_admin:
+        from django.core.cache import cache
+        key = "alert_count_%s" % ("super" if user.is_superuser else user.pk)
+        n = cache.get(key)
+        if n is None:
+            try:
+                from .alerts import compute_alerts
+                n = len([a for a in compute_alerts(user) if a["level"] != "info"])
+            except Exception:
+                n = 0
+            cache.set(key, n, 300)
+        ctx["alert_count"] = n
+    return ctx

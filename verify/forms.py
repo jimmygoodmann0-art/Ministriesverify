@@ -3,7 +3,7 @@ from django import forms
 from portal.forms import DocumentForm
 
 # Fields only staff fill in: never asked of the public.
-STAFF_ONLY = ("registration_no", "receipt_no", "fee_paid", "birth_certificate_no", "groom_birth_no", "bride_birth_no")
+STAFF_ONLY = ("registration_no", "receipt_no", "fee_paid", "payment_method", "payment_ref", "birth_certificate_no", "groom_birth_no", "bride_birth_no")
 
 
 class PublicApplyForm(DocumentForm):

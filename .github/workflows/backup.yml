@@ -24,3 +24,12 @@ jobs:
           name: database-backup
           path: backup-*.json.gz
           retention-days: 30
+  alerts:
+    # Optional: asks the app to e-mail the daily alert summary (needs ALERT_EMAIL and EMAIL_* variables on Render).
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send alert summary
+        run: |
+          curl -fsS --retry 3 --max-time 60 -X POST \
+            -H "Authorization: Bearer ${{ secrets.BACKUP_TOKEN }}" \
+            "$(echo '${{ secrets.BACKUP_URL }}' | sed 's#backup/cron/#alerts/cron/#')"

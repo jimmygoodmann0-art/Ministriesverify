@@ -1,0 +1,15 @@
+{% extends "portal/base.html" %}
+{% block title %}Alerts{% endblock %}
+{% block content %}
+<h1>Alerts</h1>
+{% for a in items %}
+<div class="card" style="border-left:5px solid {% if a.level == 'high' %}#991B1B{% elif a.level == 'medium' %}#b45309{% else %}#1f56c4{% endif %}">
+  <h2 style="margin:0">{{ a.title }}</h2>
+  <p class="mute">{{ a.detail }}</p>
+  {% if a.url %}<a class="btn alt" href="{{ a.url }}">Open</a>{% endif %}
+</div>
+{% empty %}<div class="card"><p>Nothing needs attention.</p></div>{% endfor %}
+<div class="card"><h2>Daily e-mail</h2>
+  <p class="mute">{% if email_to %}A summary is e-mailed to {{ email_to }} when the daily scheduler runs.{% else %}Not set up. Set <code>ALERT_EMAIL</code> and the <code>EMAIL_HOST</code>, <code>EMAIL_HOST_USER</code>, <code>EMAIL_HOST_PASSWORD</code> variables on Render to receive this list by e-mail every morning.{% endif %}</p>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "portal/base.html" %}
+{% block title %}Somali review{% endblock %}
+{% block content %}
+<h1>Somali review</h1>
+<p class="mute">Correct the Somali wording used in the portal. Changes apply to every user within 30 seconds and are recorded in the audit log. Leave a box empty to go back to the built-in text.</p>
+<div class="card">
+  <form method="get" class="row"><input type="text" name="q" value="{{ q }}" placeholder="Search English or Somali" style="width:auto"><button class="btn alt">Search</button>
+    <a class="btn alt" href="?csv=1{% if q %}&q={{ q }}{% endif %}">Download CSV for a reviewer</a></form>
+  <form method="post" enctype="multipart/form-data" class="row" style="margin-top:10px">{% csrf_token %}
+    <input type="hidden" name="action" value="import"><input type="file" name="file" accept=".csv" required style="width:auto">
+    <button class="btn alt">Upload reviewed CSV</button></form>
+</div>
+<form method="post">{% csrf_token %}
+<div class="card"><h2>{{ total }} text(s){% if total > 400 %} (first 400 shown, use search){% endif %}</h2><div class="scroll"><table>
+  {% for r in rows %}<tr><td style="width:40%">{{ r.en }}<input type="hidden" name="en_{{ forloop.counter }}" value="{{ r.en }}"></td>
+    <td><input type="text" name="so_{{ forloop.counter }}" value="{{ r.so }}" maxlength="250">{% if r.edited %}<span class="mute">edited</span>{% endif %}</td></tr>{% endfor %}
+</table></div>
+  <button class="btn">Save changes</button></div>
+<div class="card"><h2>Add a text that is still in English</h2>
+  <p class="mute">Type the English exactly as it appears on the page (one line, same capital letters).</p>
+  <input type="text" name="new_en" placeholder="English text" maxlength="140"><input type="text" name="new_so" placeholder="Somali text" maxlength="140">
+  <button class="btn">Save</button></div>
+</form>
+{% endblock %}

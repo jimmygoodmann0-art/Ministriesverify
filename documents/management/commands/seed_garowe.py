@@ -21,7 +21,7 @@ SLUG = "garowe-local-government"
 AWQAAF_SLUG = "ministry-of-endowments"
 LOGO = Path(__file__).resolve().parents[3] / "ministries" / "seed_assets" / "garowe_logo.png"
 OLD_SIGNATORY = "Diiwaangeliyaha Dhalashada / Civil Registrar"  # default of the first seed version
-SEED_VERSION = 5
+SEED_VERSION = 6
 
 HEADER = {
     "style": "certificate",
@@ -43,6 +43,10 @@ HEADER_AWQAAF = {**HEADER,
 EXTRA_FIELDS = {
     "receipt_no": {"type": "text", "required": False, "label": "Receipt No. (from billing, not printed)"},
     "fee_paid": {"type": "text", "required": False, "label": "Fee paid, USD (not printed)"},
+    "payment_method": {"type": "text", "required": False,
+                       "label": "Payment method: EVC Plus, Zaad, eDahab or Cash (not printed)"},
+    "payment_ref": {"type": "text", "required": False,
+                    "label": "Mobile money transaction ID from the SMS (not printed; cannot be used twice)"},
     "contact_phone": {"type": "text", "required": False,
                       "label": "Contact phone with country code, e.g. +252... (for WhatsApp/SMS, not printed)"},
 }
@@ -52,14 +56,16 @@ def _f(label, kind="text", required=True):
     return {"type": kind, "label": label, "required": required}
 
 
-def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=None, version=SEED_VERSION, apply=True):
+def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=None, version=SEED_VERSION, apply=True,
+          layout="letter", extra=None):
     number_label = "Licence No." if validity else "Registration No."
     fields = {**fields,
               "registration_no": _f(f"{number_label} (assigned automatically when approved)", required=False),
               **EXTRA_FIELDS}
+    base = (header or HEADER) if layout == "letter" else {}
     return dict(
-        name=name, layout="letter", validity_days=validity, fields_schema=fields,
-        layout_config={**(header or HEADER), "title_so": so, "title_en": en, "rows": rows,
+        name=name, layout=layout, validity_days=validity, fields_schema=fields,
+        layout_config={**base, **(extra or {}), "title_so": so, "title_en": en, "rows": rows,
                        "auto_number": {"key": "registration_no", "prefix": prefix},
                        "duplicate_keys": dup_keys, "public_apply": apply, "seed_version": version})
 
@@ -113,6 +119,20 @@ TYPES = [
            ["Cinwaanka", "address"], ["Ujeeddada", "purpose"], ["Warqadda No.", "registration_no"],
            ["Dhacaya", "@expires"]],
           "GAR-RL", ["dob", "neighbourhood"], validity=90),
+    _type("Certificate of No Objection", "Warqadda Ogolaanshaha", "Certificate of No Objection",
+          {"purpose": _f("Purpose (what the person is allowed to do)"),
+           "addressed_to": _f("Addressed to (office or organisation)", required=False),
+           "details": _f("Details / notes", required=False)},
+          [["Magaca", "@name"], ["Ujeedada", "purpose"], ["Loo Qoray", "addressed_to"],
+           ["Faahfaahin", "details"], ["Warqadda No.", "registration_no"], ["Dhacaya", "@expires"]],
+          "GAR-NO", ["purpose"], validity=90),
+    _type("Resident ID Card", "Kaarka Degenaanshaha", "Resident ID Card",
+          {"dob": _f("Date of birth", "date"), "place_of_birth": _f("Place of birth"),
+           "sex": _f("Sex (Lab or Dheddig)"), "district": _f("Neighbourhood / district")},
+          [], "GAR-ID", ["dob"], validity=1825, apply=False, layout="card",
+          extra={"card_style": "band", "title_text": "Garowe Local Government",
+                 "subtitle_text": "Resident ID Card / Kaarka Degenaanshaha",
+                 "front_fields": "registration_no,dob,district", "show_dates": True, "show_logo": True}),
 ]
 
 
@@ -127,6 +147,15 @@ AWQAAF_TYPES = [
            ["Goobta Guurka", "place_of_marriage"], ["Marqaatiga 1", "witness_1"], ["Marqaatiga 2", "witness_2"],
            ["Diiwaangelinta No.", "registration_no"]],
           "AWQ-MC", ["bride_name", "marriage_date"], header=HEADER_AWQAAF, apply=False),
+    _type("Divorce Certificate", "Shahaadada Furriinka", "Divorce Certificate",
+          {"wife_name": _f("Name of the wife, Magaca Naagta"), "divorce_date": _f("Date of divorce", "date"),
+           "place_of_divorce": _f("Place of divorce"),
+           "marriage_certificate_no": _f("Marriage certificate No. (reference)", required=False),
+           "witness_1": _f("Witness 1", required=False), "witness_2": _f("Witness 2", required=False)},
+          [["Magaca Ninka", "@name"], ["Magaca Naagta", "wife_name"], ["Taariikhda Furriinka", "divorce_date"],
+           ["Goobta Furriinka", "place_of_divorce"], ["Shahaadada Guurka No.", "marriage_certificate_no"],
+           ["Marqaatiga 1", "witness_1"], ["Marqaatiga 2", "witness_2"], ["Diiwaangelinta No.", "registration_no"]],
+          "AWQ-DV", ["wife_name", "divorce_date"], header=HEADER_AWQAAF, apply=False),
 ]
 
 

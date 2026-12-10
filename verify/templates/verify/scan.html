@@ -18,6 +18,8 @@
   <form id="manual" style="margin-top:14px"><label class="note" style="display:block;text-align:left">{{ t.scan_manual }}</label>
     <input type="text" id="code" placeholder="ABCD-EFGH-JKLM" autocomplete="off"><button>{{ t.home_find }}</button></form>
   <p class="note">{{ t.scan_install }}</p>
+  <p class="note" id="offstat"></p>
+  <button id="offsync" type="button" style="background:#667">{% if lang == "so" %}Soo deji liiska aan internet lahayn{% else %}Download list for offline use{% endif %}</button>
 </div></div>
 
 <div class="card res" id="result" hidden></div>
@@ -65,6 +67,9 @@
         '</dd><dt>' + esc(UI.expires) + '</dt><dd>' + esc(r.expires || UI.no_expiry) + '</dd></dl>';
       if (r.legacy) html += '<p class="note">' + esc(UI.legacy_note) + '</p>';
       if (r.state === 'SUPERSEDED') html += '<p class="err"><strong>' + esc(UI.superseded_note) + '</strong></p>';
+    } else if (r.offline) {
+      html += '<dl><dt>' + esc(UI.security_code) + '</dt><dd class="big">' + esc(r.security_code) + '</dd><dt>' + esc(UI.expires) + '</dt><dd>' +
+        esc(r.expires || UI.no_expiry) + '</dd></dl><p class="note">' + esc(OFF.note) + '</p>';
     } else html += '<p>' + esc(r.message || UI.invalid_text) + '</p>';
     html += '<button id="again">' + esc(UI.scan_next) + '</button></div>';
     box.innerHTML = html; box.hidden = false;
@@ -72,16 +77,68 @@
     box.scrollIntoView({behavior: 'smooth'});
     if (navigator.vibrate) navigator.vibrate(r.state === 'VALID' ? 80 : [80, 60, 80]);
   }
+  // ---- offline list: hashed IDs + state + expiry + security code, no names ----
+  const SO_ = '{{ lang }}' === 'so';
+  const OFF = {
+    synced: SO_ ? 'Liiska aan internet lahayn: ' : 'Offline list: ',
+    none: SO_ ? 'Liiska aan internet lahayn ma jiro. Soo deji marka internet jiro.' : 'No offline list yet. Download it while online.',
+    docs: SO_ ? ' dukumeenti, la cusboonaysiiyay ' : ' documents, updated ',
+    note: SO_ ? 'Hubin aan internet lahayn. Is barbar dhig lambarka amniga ee ku daabacan dukumeentiga. Magaca lama arki karo.' : 'Checked offline. Compare the security code with the one printed on the document. The name is not available offline.',
+    fail: SO_ ? 'Soo dejintu way fashilantay.' : 'Download failed.',
+    unknown: SO_ ? 'Dukumeentigan liiskaaga kuma jiro. Hubi marka internet jiro.' : 'Not in your offline list. Check again when online.',
+  };
+  let offMap = null;
+  async function sha(text) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 20);
+  }
+  async function loadOffline() {
+    if (offMap || !window.caches) return offMap;
+    try {
+      const c = await caches.open('verify-offline'); const r = await c.match('/scan/offline-list');
+      if (!r) return null;
+      const j = await r.json(); offMap = new Map();
+      j.items.forEach(i => { offMap.set(i[0], i); if (i[1]) offMap.set(i[1], i); });
+      offMap.generated = j.generated; offMap.count = j.items.length;
+    } catch (e) {}
+    return offMap;
+  }
+  async function offlineStatus() {
+    const m = await loadOffline();
+    $('offstat').textContent = m ? OFF.synced + m.count + OFF.docs + new Date(m.generated).toLocaleString() : OFF.none;
+  }
+  $('offsync').onclick = async () => {
+    try {
+      const resp = await fetch('/scan/offline-list', {cache: 'no-store'});
+      if (!resp.ok) throw new Error('x');
+      const c = await caches.open('verify-offline'); await c.put('/scan/offline-list', resp.clone());
+      offMap = null; await offlineStatus();
+    } catch (e) { $('offstat').textContent = OFF.fail; }
+  };
+  async function offlineCheck(code) {
+    const m = await loadOffline();
+    if (!m) return {state: 'INVALID', label: UI.invalid, message: UI.scan_offline};
+    let key;
+    if (code.indexOf('/v/') >= 0) key = code.split('/v/').pop().split(/[?#]/)[0].split('.')[0].toLowerCase();
+    else { const s = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase(); key = s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8); }
+    const it = m.get(await sha(key));
+    if (!it) return {state: 'INVALID', label: UI.invalid, message: OFF.unknown};
+    let state = {A: 'VALID', R: 'REVOKED', S: 'SUPERSEDED'}[it[2]] || 'INVALID';
+    if (state === 'VALID' && it[3] && new Date(it[3] + 'T23:59:59') < new Date()) state = 'EXPIRED';
+    return {state: state, label: UI[state.toLowerCase()] || state, offline: true, security_code: it[4], expires: it[3]};
+  }
   async function check(code) {
     busy = true;
     $('hint').textContent = UI.scan_checking;
-    try {
-      const resp = await fetch('/scan/check?code=' + encodeURIComponent(code) + '&lang={{ lang }}', {headers: {'Accept': 'application/json'}});
-      const r = await resp.json();
-      saveHistory(r); show(r);
-    } catch (e) {
-      show({state: 'INVALID', label: UI.invalid, message: UI.scan_offline});
+    let r = null;
+    if (navigator.onLine !== false) {
+      try {
+        const resp = await fetch('/scan/check?code=' + encodeURIComponent(code) + '&lang={{ lang }}', {headers: {'Accept': 'application/json'}});
+        r = await resp.json();
+      } catch (e) { r = null; }
     }
+    if (r === null) r = await offlineCheck(code);
+    saveHistory(r); show(r);
     $('hint').textContent = '{{ t.scan_hint }}';
   }
   async function tick() {
@@ -114,7 +171,7 @@
   };
   $('manual').onsubmit = ev => { ev.preventDefault(); const v = $('code').value.trim(); if (v) check(v); };
   $('clear').onclick = () => { try { localStorage.removeItem('scanHistory'); } catch (e) {} renderHistory(); };
-  renderHistory();
+  renderHistory(); offlineStatus();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();
 </script>

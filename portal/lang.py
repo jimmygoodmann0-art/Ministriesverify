@@ -14,7 +14,7 @@ SO = {
     "Register old paper": "Diiwaangeli warqad hore", "Online applications": "Codsiyada online",
     "Insight": "Aragti", "Analytics": "Falanqayn", "Registry statistics": "Tirakoobka diiwaanka",
     "Expiring soon": "Dhacaya dhawaan", "Reports": "Warbixinnada", "Exports": "Soo saar xog",
-    "System": "Nidaamka", "Security": "Amniga", "Design": "Naqshad", "Health": "Caafimaadka nidaamka",
+    "System": "Nidaamka", "Alerts": "Digniino", "Help guide": "Hagaha", "Security": "Amniga", "Design": "Naqshad", "Health": "Caafimaadka nidaamka",
     "Ministries &amp; users": "Wasaaradaha iyo isticmaalayaasha", "Account": "Akoon", "Log out": "Ka bax",
     "Sign in": "Gal", "Staff sign in": "Gelitaanka shaqaalaha", "Username": "Magaca isticmaalaha",
     "Password": "Erayga sirta",
@@ -77,7 +77,42 @@ _ATTR = re.compile(r'\b(title|placeholder|aria-label)="([^"]+)"')
 _OPTIONAL = " (optional)"
 
 
+_SEP = "\x1f"
+_cache = {"at": 0.0, "data": {}}
+
+
+def overrides(force=False):
+    """Corrections made on the Somali review page (stored as audit-log rows, so they are backed up with the database).
+    The newest row for an English text wins; an empty Somali text removes the correction."""
+    import time
+    if not force and time.time() - _cache["at"] < 30:
+        return _cache["data"]
+    data = {}
+    try:
+        from .models import AuditLog
+        for detail in AuditLog.objects.filter(action="translation").order_by("at", "id").values_list("detail", flat=True):
+            en, sep, so = detail.partition(_SEP)
+            if sep:
+                if so.strip():
+                    data[en] = so
+                else:
+                    data.pop(en, None)
+    except Exception:
+        return _cache["data"]
+    _cache["at"], _cache["data"] = time.time(), data
+    return data
+
+
+def save_override(user, english, somali):
+    from .models import AuditLog
+    AuditLog.objects.create(user=user, action="translation", detail=f"{english}{_SEP}{somali}"[:300])
+    overrides(force=True)
+
+
 def _swap(core):
+    ov = overrides()
+    if core in ov:
+        return ov[core]
     if core in SO:
         return SO[core]
     if core.endswith(_OPTIONAL) and core[:-len(_OPTIONAL)] in SO:

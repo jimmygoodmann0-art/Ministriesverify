@@ -56,7 +56,7 @@
       <hr class="c-rule">
       <div class="c-title"><b>{{ cert.title_so }}</b>{% if cert.title_en %}<span>{{ cert.title_en }}</span>{% endif %}</div>
       <div class="c-panel">
-        {% if doc.photo %}<img class="ph" src="{{ doc.photo.url }}" alt="">{% endif %}
+        {% if doc.photo and cert.photo %}<img class="ph" src="{{ doc.photo.url }}" alt="">{% endif %}
         {% for label, value in cert.rows %}<div class="c-row"><span class="k">{{ label }}</span><span class="m">:</span><span class="v">{{ value }}</span></div>{% endfor %}
       </div>
       <div class="c-foot">

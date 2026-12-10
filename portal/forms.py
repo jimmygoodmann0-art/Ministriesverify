@@ -93,6 +93,8 @@ class DesignForm(forms.Form):
     # Letter only
     letter_subtitle = forms.CharField(required=False, max_length=80, label="Line under the ministry name")
     show_photo = forms.BooleanField(required=False, label="Show holder photo")
+    cert_photo = forms.BooleanField(required=False, label="Print the holder photo on the certificate",
+                                    help_text="Certificate style only. Uses the photo uploaded with the document.")
     signature_label = forms.CharField(required=False, max_length=50, label="Title under the signature")
     font_size = forms.IntegerField(required=False, min_value=9, max_value=14, label="Text size (9 to 14)")
     qr_side = forms.ChoiceField(required=False, label="QR position",
@@ -110,7 +112,7 @@ class DesignForm(forms.Form):
     remove_background = forms.BooleanField(required=False, label="Remove the imported background")
 
     CARD_ONLY = ("card_style", "front_fields", "show_dates", "back_text")
-    LETTER_ONLY = ("letter_subtitle", "show_photo", "signature_label", "font_size", "qr_side", "public_hide")
+    LETTER_ONLY = ("letter_subtitle", "show_photo", "signature_label", "font_size", "qr_side", "public_hide", "cert_photo")
 
     def __init__(self, doc_type, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -125,6 +127,7 @@ class DesignForm(forms.Form):
             self.fields["public_hide"].initial = ", ".join(current.get("public_hide") or [])
             if current.get("style") != "certificate":
                 del self.fields["public_hide"]  # only meaningful for certificate-style documents
+                del self.fields["cert_photo"]
 
     def clean_accent_color(self):
         value = self.cleaned_data.get("accent_color", "").strip()

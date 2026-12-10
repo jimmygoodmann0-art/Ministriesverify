@@ -27,7 +27,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.db.models.functions import TruncDate, TruncMonth
 from urllib.parse import quote
 import re
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -51,6 +51,7 @@ from . import totp
 from .forms import DesignForm, DocumentForm, LegacyForm, RevokeForm
 from .middleware import required_for
 from .backup import make_backup
+from documents.payments import build_receipt_pdf, find_payment_reuse, method_name
 from .models import AuditLog, TotpDevice
 from django.db.models import Q
 
@@ -110,6 +111,17 @@ def doc_list(request):
     })
 
 
+
+def _payment_blocked(form, exclude_ids=()):
+    """True (and an error on the form) when the mobile-money transaction ID was already used on another document."""
+    other = find_payment_reuse(form.build_data(), exclude_ids)
+    if other is None:
+        return False
+    form.add_error(None, f"This transaction ID is already recorded on {other.holder_name} "
+                         f"({other.doc_type.name}, #{other.pk}). One payment cannot be used twice.")
+    return True
+
+
 @staff_required
 def doc_new(request, type_id=None):
     types = (DocumentType.objects.filter(ministry_id__in=ministry_ids(request.user, "issuer"))
@@ -119,7 +131,7 @@ def doc_new(request, type_id=None):
     dt = get_object_or_404(types, pk=type_id)
     form = DocumentForm(dt, request.POST or None, request.FILES or None,
                         allow_issue_now=request.user.is_superuser)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and form.is_valid() and not _payment_blocked(form):
         dups = find_duplicates(dt, form.cleaned_data["holder_name"], form.build_data())
         if dups and not request.POST.get("confirm_duplicate"):
             return render(request, "portal/doc_form.html", {"form": form, "doc_type": dt, "editing": False,
@@ -148,7 +160,7 @@ def doc_edit(request, pk):
     if not has_role(request.user, doc.ministry_id, "issuer"):
         raise PermissionDenied
     form = DocumentForm(doc.doc_type, request.POST or None, request.FILES or None, instance=doc)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and form.is_valid() and not _payment_blocked(form, (doc.pk,)):
         dups = find_duplicates(doc.doc_type, form.cleaned_data["holder_name"], form.build_data(),
                                exclude_ids=(doc.pk, doc.replaces_id))
         if dups and not request.POST.get("confirm_duplicate"):
@@ -578,7 +590,7 @@ def registry(request):
         w.writerow(["All", *month_totals, sum(month_totals)])
         return resp
 
-    sex, places, fees = Counter(), Counter(), {}
+    sex, places, fees, by_method = Counter(), Counter(), {}, Counter()
     for name, data in issued.values_list("doc_type__name", "data")[:20000]:
         data = data or {}
         if data.get("sex"):
@@ -587,6 +599,7 @@ def registry(request):
             places[str(data["place_of_birth"]).strip().title()] += 1
         if data.get("fee_paid"):
             fees[name] = fees.get(name, 0.0) + _money(data["fee_paid"])
+            by_method[method_name(data.get("payment_method")) or "Not recorded"] += _money(data["fee_paid"])
     scans = ScanLog.objects.filter(document__in=issued)
     return render(request, "portal/registry.html", {
         "year": year, "years": range(this_year, this_year - 5, -1), "months": ("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"),
@@ -594,7 +607,7 @@ def registry(request):
         "by_issuer": issued.values("created_by__username").annotate(n=Count("id")).order_by("-n")[:15],
         "by_approver": issued.exclude(approved_by=None).values("approved_by__username").annotate(n=Count("id")).order_by("-n")[:15],
         "sex": sex.most_common(), "places": places.most_common(10),
-        "fees": sorted(fees.items()), "fee_total": round(sum(fees.values()), 2),
+        "fees": sorted(fees.items()), "by_method": sorted(by_method.items()), "fee_total": round(sum(fees.values()), 2),
         "scan_total": scans.count(), "scan_by_result": scans.values("result").annotate(n=Count("id")).order_by("-n"),
         "open_reports": Report.objects.filter(document__in=issued, status=Report.Status.OPEN).count(),
         "revoked": issued.filter(status=Document.Status.REVOKED).count(),
@@ -605,7 +618,8 @@ def registry(request):
 # ---------- reissue / renewal ----------
 KEEP_KEYS = ("copy_no", "tracking_no", "online_application", "application_note", "accepted_by",
              "deceased_on", "death_doc", "paper_serial")
-NOT_COPIED = ("tracking_no", "online_application", "application_note", "accepted_by", "paper_serial")
+NOT_COPIED = ("tracking_no", "online_application", "application_note", "accepted_by", "paper_serial",
+              "payment_method", "payment_ref", "fee_paid", "receipt_no")
 
 
 def _replacement_data(old, duplicate=False):
@@ -1192,3 +1206,118 @@ def doc_serial(request, pk):
         _audit(request, "serial_recorded", doc, serial)
         messages.success(request, "Paper serial recorded.")
     return redirect("portal:doc_detail", pk=doc.pk)
+
+
+@staff_required
+def guide(request):
+    from .guide import build_guide_pdf, get_guide
+    lang = request.GET.get("lang") or ("en" if request.COOKIES.get("plang") == "en" else "so")
+    lang = "en" if lang == "en" else "so"
+    if request.GET.get("pdf"):
+        resp = HttpResponse(build_guide_pdf(lang), content_type="application/pdf")
+        resp["Content-Disposition"] = 'inline; filename="staff-guide-%s.pdf"' % lang
+        return resp
+    return render(request, "portal/guide.html", {"g": get_guide(lang), "lang": lang})
+
+
+@staff_required
+def doc_receipt(request, pk):
+    doc = get_object_or_404(visible_documents(request.user), pk=pk)
+    if not (doc.data or {}).get("fee_paid"):
+        raise Http404("No fee recorded on this document.")
+    _audit(request, "receipt", doc)
+    resp = HttpResponse(build_receipt_pdf(doc), content_type="application/pdf")
+    resp["Content-Disposition"] = f'inline; filename="receipt-{doc.pk}.pdf"'
+    return resp
+
+
+@staff_required
+def alerts(request):
+    if not _is_admin_somewhere(request.user):
+        raise PermissionDenied
+    from .alerts import compute_alerts
+    items = compute_alerts(request.user)
+    for a in items:  # "portal:doc_detail:12" -> a real link
+        link = a["link"]
+        try:
+            if link.count(":") == 2:
+                ns, name, arg = link.split(":")
+                a["url"] = reverse(f"{ns}:{name}", args=[arg])
+            elif link:
+                a["url"] = reverse(link)
+        except Exception:
+            a["url"] = ""
+    return render(request, "portal/alerts.html", {"items": items, "email_to": os.environ.get("ALERT_EMAIL", "")})
+
+
+@csrf_exempt
+@ratelimit(key="ip", rate="10/h", block=True)
+def alerts_cron(request):
+    """Scheduler hook (same token as the backup): e-mails today's alerts to ALERT_EMAIL, if any."""
+    expected = os.environ.get("BACKUP_TOKEN", "")
+    header = request.META.get("HTTP_AUTHORIZATION", "")
+    if not expected or not header.startswith("Bearer ") or not hmac.compare_digest(header[7:].strip(), expected):
+        raise Http404
+    from .alerts import compute_alerts
+    items = compute_alerts(None)
+    sent = False
+    to = [a.strip() for a in os.environ.get("ALERT_EMAIL", "").split(",") if a.strip()]
+    if items and to:
+        from django.core.mail import send_mail
+        body = "\n\n".join(f"[{a['level'].upper()}] {a['title']}\n{a['detail']}" for a in items)
+        try:
+            send_mail("Verification system alerts: %d item(s)" % len(items), body, None, to, fail_silently=False)
+            sent = True
+        except Exception as exc:  # a mail problem must not hide the alerts from the response
+            return JsonResponse({"alerts": len(items), "sent": False, "error": str(exc)[:200]})
+    return JsonResponse({"alerts": len(items), "sent": sent})
+
+
+@staff_required
+def translations(request):
+    """Somali review page: a Somali speaker can correct or add portal texts without touching code."""
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    from . import lang as L
+    if request.method == "POST":
+        changed = 0
+        if request.POST.get("action") == "import" and request.FILES.get("file"):
+            raw = request.FILES["file"].read().decode("utf-8-sig", "replace")
+            for row in csv.reader(io.StringIO(raw)):
+                if len(row) >= 2 and row[0].strip() and row[0].strip().lower() != "english":
+                    en, so = row[0].strip(), row[1].strip()
+                    if so != (L.overrides().get(en) or L.SO.get(en, "")):
+                        L.save_override(request.user, en, so)
+                        changed += 1
+        else:
+            for key, en in request.POST.items():
+                if key.startswith("en_"):
+                    so = request.POST.get("so_" + key[3:], "").strip()
+                    current = L.overrides().get(en) or L.SO.get(en, "")
+                    if so != current:
+                        L.save_override(request.user, en, so)
+                        changed += 1
+            new_en, new_so = request.POST.get("new_en", "").strip(), request.POST.get("new_so", "").strip()
+            if new_en and new_so:
+                L.save_override(request.user, new_en, new_so)
+                changed += 1
+        messages.success(request, f"{changed} text(s) saved. Pages switch to the new wording within 30 seconds.")
+        return redirect("portal:translations")
+    ov = L.overrides(force=True)
+    q = request.GET.get("q", "").strip().lower()
+    rows = sorted(({"en": en, "so": ov.get(en, so), "edited": en in ov} for en, so in L.SO.items()),
+                  key=lambda r: r["en"].lower())
+    extra = [{"en": en, "so": so, "edited": True} for en, so in ov.items() if en not in L.SO]
+    rows = extra + rows
+    if q:
+        rows = [r for r in rows if q in r["en"].lower() or q in r["so"].lower()]
+    if request.GET.get("csv"):
+        resp = HttpResponse(content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = 'attachment; filename="somali-texts.csv"'
+        resp.write("\ufeff")
+        w = csv.writer(resp)
+        w.writerow(["english", "somali"])
+        for r in rows:
+            w.writerow([r["en"], r["so"]])
+        return resp
+    return render(request, "portal/translations.html", {"rows": rows[:400], "total": len(rows), "q": request.GET.get("q", "")})

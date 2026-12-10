@@ -1,0 +1,18 @@
+{% extends "portal/base.html" %}
+{% block title %}{{ g.title }}{% endblock %}
+{% block content %}
+<h1>{{ g.title }}</h1>
+<p class="row"><a class="btn alt" href="?lang=so">Soomaali</a> <a class="btn alt" href="?lang=en">English</a>
+  <a class="btn" href="?pdf=1&lang={{ lang }}" target="_blank">PDF</a></p>
+<p>{{ g.intro }}</p>
+{% for title, blocks in g.sections %}
+<div class="card"><h2>{{ title }}</h2>
+  {% for kind, items in blocks %}
+    {% if kind == "steps" %}<ol>{% for t in items %}<li>{{ t }}</li>{% endfor %}</ol>
+    {% elif kind == "check" %}<ul style="list-style:none;padding-left:0">{% for t in items %}<li>&#9744; {{ t }}</li>{% endfor %}</ul>
+    {% else %}<ul>{% for t in items %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+  {% endfor %}
+</div>
+{% endfor %}
+{% if g.foot %}<p class="mute">{{ g.foot }}</p>{% endif %}
+{% endblock %}

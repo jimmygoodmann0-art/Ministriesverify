@@ -125,3 +125,24 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Security** (admins): sign-ins from a new browser, failed sign-ins by address (super admin), audit log CSV download, and the paper-serial list. Record the number printed on the security paper on each document's page; a serial cannot be used twice.
 - **Somali portal**: English | Soomaali switch at the bottom right of every portal page. Unlisted text stays English; add more in `portal/lang.py`. Please have a Somali speaker review it.
 - No database tables were added. Everything is stored in existing records, so no migration is needed.
+
+## Registry tools, part 3
+
+- New Garowe types: **Certificate of No Objection** (GAR-NO, 90 days) and **Resident ID Card** (GAR-ID, card layout, 5 years, needs a photo, not offered for online application).
+- New Ministry of Endowments type: **Divorce Certificate** (AWQ-DV). Seeded by `seed_garowe` on every start; existing types are not overwritten.
+- **Help guide** (sidebar, `/portal/guide/`): Somali and English staff guide covering roles, issuing, lost certificates, corrections, revoking, online applications, renewals, security and a suspected-fake checklist. `?pdf=1&lang=so|en` downloads a PDF. Text lives in `portal/guide.py`.
+
+## Registry tools, part 4
+
+- **Photo on certificates**: Design > the document type > "Print the holder photo on the certificate" (certificate style only; off by default). The photo uploaded with the document is printed in the details panel and shown on the public verify page. The Resident ID Card already prints its photo.
+- **Public statistics** (`/stats/`, linked from the verify home page): anonymous totals of documents issued and checks made, last 6 months, by document type. No personal data. Cached for 10 minutes.
+
+## Registry tools, part 5
+
+- **Backups**: existing backup (Health page, GitHub workflow) kept. New: `python manage.py check_backup backup.json.gz` confirms a backup file is readable and holds data (run it on a downloaded file now and then; a backup you never tested is a guess). The Alerts page warns when no backup was taken for 2 days.
+- **Alerts** (sidebar, admins): open public reports, repeated failed sign-ins, many unknown codes from one address, a document checked unusually often, missing backup, database nearly full (`DB_LIMIT_MB`, default 500), applications waiting over 3 days, old drafts, documents expiring in 14 days. A count shows in the sidebar. Optional daily e-mail: set `ALERT_EMAIL` (comma separated) and `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`; the GitHub workflow calls `/portal/alerts/cron/` with the backup token.
+- **Mobile money**: every type now has "Payment method" (EVC Plus, Zaad, eDahab, Cash) and "Transaction ID" fields (staff only). The same transaction ID cannot be saved on two documents. "Receipt (PDF)" button on a document with a fee. Registry statistics show fees by method. Payments are recorded by staff; the system does not connect to the mobile money companies.
+- **Somali review** (super admin, sidebar): edit portal Somali texts in the browser, download all texts as CSV for a reviewer and upload the corrected CSV. Edits are stored in the audit log, so they are backed up with the database.
+- **Offline scanner** (`/scan/`): "Download list for offline use" stores hashed document IDs, state, expiry and security code on the phone (no names). Without internet the scanner uses that list and shows VALID / EXPIRED / REVOKED with the security code to compare. It cannot check the signature offline, and it cannot know about changes made after the last download.
+- **Tests**: `VERIFY_SIGNING_KEY=<32+ random characters> DEBUG=1 python manage.py test` (documents, verify, portal). They were written without being able to run Django, so fix any failing assumptions on first run.
+- **Migrations**: not committed yet (this needs a working Django). One time, on your computer or Render shell: `python manage.py makemigrations ministries documents verify portal api`, commit the `migrations/` folders, then set `ALLOW_AUTO_MIGRATIONS=0`.

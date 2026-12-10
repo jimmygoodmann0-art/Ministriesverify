@@ -59,6 +59,7 @@ DEFAULT_CFG = {
     "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
     "emblem": "",                # asset in documents/assets/ used as header emblem + watermark; blank = ministry logo
     "issue_place": "",           # printed beside the QR with the issue date; blank = hidden
+    "cert_photo": False,         # certificate style: print the holder photo (if one was uploaded) in the details panel
     "public_hide": [],           # data keys left off the PUBLIC verification page (the PDF is unchanged)
 }
 
@@ -580,6 +581,16 @@ def _certificate(c, doc, k):
     c.setStrokeColor(brand)
     c.setLineWidth(0.6)
     c.roundRect(px, pbot, pw, ptop - pbot, 4 * mm, stroke=1, fill=0)
+    cert_photo = _image(doc.photo, getattr(doc, "_preview_photo", None)) if k.get("cert_photo") else None
+    if cert_photo:
+        pw_, ph_ = 30 * mm, 38 * mm
+        pxp, pyp = px + pw - 6 * mm - pw_, ptop - 5 * mm - ph_
+        c.setFillColor(white)
+        c.rect(pxp - 1 * mm, pyp - 1 * mm, pw_ + 2 * mm, ph_ + 2 * mm, stroke=0, fill=1)
+        _fit_image(c, cert_photo, pxp, pyp, pw_, ph_)
+        c.setStrokeColor(brand)
+        c.setLineWidth(0.8)
+        c.rect(pxp, pyp, pw_, ph_, stroke=1, fill=0)
     rows = k["rows"] or DEFAULT_CERT_ROWS
     step = (ptop - pbot - 6 * mm) / max(len(rows), 1)
     y = ptop - 3 * mm - step * 0.68
@@ -590,7 +601,7 @@ def _certificate(c, doc, k):
         c.drawString(px + 78 * mm, y, ":")
         c.setFillColor(black)
         c.setFont("Times-Bold", 14.5)
-        c.drawString(px + 88 * mm, y, _cert_value(doc, key)[:48])
+        c.drawString(px + 88 * mm, y, _cert_value(doc, key)[:(38 if cert_photo else 48)])
         y -= step
 
     # bottom: QR left, stamp centre, signature right

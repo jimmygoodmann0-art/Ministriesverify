@@ -29,6 +29,7 @@
     <form method="post" action="{% url 'portal:doc_approve' doc.pk %}">{% csrf_token %}
       <button class="btn" onclick="return confirm('Approve and issue this document? This activates its QR code.')">Approve and issue</button></form>
   {% endif %}
+  {% if doc.data.fee_paid %}<a class="btn alt" href="{% url 'portal:doc_receipt' doc.pk %}" target="_blank">Receipt (PDF)</a>{% endif %}
   {% if can_reissue %}
     <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}
       <button class="btn alt" onclick="return confirm('Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved.')">Reissue / renew</button></form>

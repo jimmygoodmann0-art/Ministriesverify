@@ -1,0 +1,31 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<style>
+.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.st div{border:1px solid #d6deea;border-radius:8px;padding:12px;background:#fff}
+.st b{display:block;font-size:1.7rem;color:#12306b}.st span{font-size:.82rem;color:#5b6577}
+.bar{height:10px;border-radius:5px;margin:2px 0}.b1{background:#1f56c4}.b2{background:#c9a227}
+.mrow{display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;margin:8px 0;font-size:.85rem}
+table.t{width:100%;border-collapse:collapse}table.t td{padding:6px 4px;border-bottom:1px solid #e6ebf3}
+table.t td:last-child{text-align:right;font-weight:700}
+</style>
+<div class="card"><div class="body">
+  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Tirakoobka dadweynaha{% else %}Public statistics{% endif %}</h1>
+  <p style="color:#5b6577;font-size:.9rem">{% if lang == "so" %}Tirooyin guud oo keliya. Xog shakhsi ah lama muujiyo.{% else %}Overall totals only. No personal information is shown.{% endif %}</p>
+  <div class="st">
+    <div><b>{{ issued_total }}</b><span>{% if lang == "so" %}Dukumeentiyo la bixiyay{% else %}Documents issued{% endif %}</span></div>
+    <div><b>{{ issued_30 }}</b><span>{% if lang == "so" %}30-kii maalmood ee la soo dhaafay{% else %}Issued in the last 30 days{% endif %}</span></div>
+    <div><b>{{ checks_total }}</b><span>{% if lang == "so" %}Hubin la sameeyay{% else %}Checks made{% endif %}</span></div>
+    <div><b>{{ checks_30 }}</b><span>{% if lang == "so" %}Hubin, 30 maalmood{% else %}Checks, last 30 days{% endif %}</span></div>
+    <div><b>{{ valid_pct }}%</b><span>{% if lang == "so" %}Hubinaadyo ansax ah{% else %}Checks that were valid{% endif %}</span></div>
+  </div>
+  <h2 style="font-size:1rem">{% if lang == "so" %}Bil kasta{% else %}Month by month{% endif %}</h2>
+  <p style="font-size:.8rem;color:#5b6577"><span style="color:#1f56c4">&#9632;</span> {% if lang == "so" %}La bixiyay{% else %}Issued{% endif %} &nbsp; <span style="color:#c9a227">&#9632;</span> {% if lang == "so" %}La hubiyay{% else %}Checked{% endif %}</p>
+  {% for r in months %}<div class="mrow"><span>{{ r.label }}</span><div>
+    <div class="bar b1" style="width:{{ r.issued_w }}%;min-width:2px"></div><small>{{ r.issued }}</small>
+    <div class="bar b2" style="width:{{ r.checks_w }}%;min-width:2px"></div><small>{{ r.checks }}</small></div></div>{% endfor %}
+  <h2 style="font-size:1rem;margin-top:18px">{% if lang == "so" %}Nooca dukumeentiga{% else %}By document type{% endif %}</h2>
+  <table class="t">{% for r in by_type %}<tr><td>{{ r.doc_type__name }}<br><small style="color:#5b6577">{{ r.ministry__name }}</small></td><td>{{ r.n }}</td></tr>{% empty %}<tr><td>-</td></tr>{% endfor %}</table>
+  <p style="font-size:.75rem;color:#5b6577">{% if lang == "so" %}La cusboonaysiiyay{% else %}Updated{% endif %}: {{ as_of|date:"j M Y H:i" }}</p>
+</div></div>
+{% endblock %}

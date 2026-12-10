@@ -46,7 +46,9 @@
 <div class="card"><h2>Fees recorded (from the "fee_paid" field)</h2><table>
   {% for name, total in fees %}<tr><td>{{ name }}</td><td>{{ total|floatformat:2 }}</td></tr>{% endfor %}
   <tr><td><b>Total</b></td><td><b>{{ fee_total|floatformat:2 }}</b></td></tr>
-</table></div>
+</table>
+  {% if by_method %}<h2 style="margin-top:14px">By payment method</h2><table>{% for m, total in by_method %}<tr><td>{{ m }}</td><td>{{ total|floatformat:2 }}</td></tr>{% endfor %}</table>{% endif %}
+</div>
 {% endif %}
 
 <div class="card"><h2>Public checks by result</h2><table>

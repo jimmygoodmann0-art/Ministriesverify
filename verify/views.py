@@ -78,6 +78,7 @@ def _cert(doc):
         "place": k.get("issue_place") or "",
         "signatory": sig, "approver": approver,
         "copy_no": str((doc.data or {}).get("copy_no") or "").strip()[:3],
+        "photo": bool(k.get("cert_photo")),
     }
 
 
@@ -224,11 +225,13 @@ def manifest(request):
 
 
 def service_worker(request):
-    js = """const CACHE = 'verify-shell-v1';
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.add('/scan/'))); });
+    js = """const CACHE = 'verify-shell-v2';
+const QR = 'https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js';
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.all([c.add('/scan/'), c.add(new Request(QR, {mode: 'no-cors'})).catch(() => {})]))); });
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
+  if (e.request.url === QR) { e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))); return; }
   if (e.request.method === 'GET' && u.pathname === '/scan/') {
     e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; })
                   .catch(() => caches.match(e.request)));
@@ -317,3 +320,77 @@ def track(request):
                 ctx["state"] = "preparing"
             ctx["doc"] = doc
     return _page(request, "verify/track.html", ctx)
+
+
+def stats(request):
+    """Public, anonymous totals: how many documents were issued and how many checks were made. No personal data."""
+    from datetime import timedelta
+    from django.core.cache import cache
+    from django.db.models import Count
+    from django.db.models.functions import TruncMonth
+    from django.utils import timezone
+
+    data = cache.get("public_stats_v1")
+    if data is None:
+        now = timezone.now()
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        issued = Document.objects.exclude(status=Document.Status.DRAFT)
+        since = (month_start - timedelta(days=150)).replace(day=1)
+        by_month = {r["m"].strftime("%Y-%m"): r["n"] for r in
+                    issued.filter(issued_at__gte=since).annotate(m=TruncMonth("issued_at"))
+                    .values("m").annotate(n=Count("id"))}
+        checks_month = {r["m"].strftime("%Y-%m"): r["n"] for r in
+                        ScanLog.objects.filter(scanned_at__gte=since).annotate(m=TruncMonth("scanned_at"))
+                        .values("m").annotate(n=Count("id"))}
+        months, y, m = [], month_start.year, month_start.month
+        for _ in range(6):
+            months.append(f"{y}-{m:02d}")
+            m -= 1
+            if m == 0:
+                y, m = y - 1, 12
+        months.reverse()
+        rows = [{"label": k, "issued": by_month.get(k, 0), "checks": checks_month.get(k, 0)} for k in months]
+        peak = max([r["issued"] for r in rows] + [r["checks"] for r in rows] + [1])
+        for r in rows:
+            r["issued_w"] = round(100 * r["issued"] / peak)
+            r["checks_w"] = round(100 * r["checks"] / peak)
+        checks = ScanLog.objects.all()
+        total_checks = checks.count()
+        data = {
+            "issued_total": issued.count(),
+            "issued_30": issued.filter(issued_at__gte=now - timedelta(days=30)).count(),
+            "checks_total": total_checks,
+            "checks_30": checks.filter(scanned_at__gte=now - timedelta(days=30)).count(),
+            "valid_pct": round(100 * checks.filter(result=ScanLog.Result.VALID).count() / total_checks) if total_checks else 0,
+            "by_type": list(issued.values("ministry__name", "doc_type__name").annotate(n=Count("id")).order_by("-n")[:15]),
+            "months": rows,
+            "as_of": now,
+        }
+        cache.set("public_stats_v1", data, 600)
+    return _page(request, "verify/stats.html", data)
+
+
+def _h(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:20]
+
+
+@ratelimit(key="ip", rate="6/h", block=True)
+def scan_offline_list(request):
+    """Compact list for the offline scanner: hashes of document IDs and short codes with the state, expiry and the
+    security code. It holds no names. IDs are random 128-bit values, so the list cannot be used to guess records."""
+    from django.core.cache import cache
+    data = cache.get("offline_list_v1")
+    if data is None:
+        items = []
+        qs = Document.objects.exclude(status=Document.Status.DRAFT).select_related("doc_type")
+        for d in qs.iterator(chunk_size=500):
+            items.append([_h(d.public_id.hex), _h(d.short_code or ""), d.status[0].upper(),
+                          d.expires_at.strftime("%Y-%m-%d") if d.expires_at else "", check_code(d)])
+        data = {"generated": timezone_now_iso(), "items": items}
+        cache.set("offline_list_v1", data, 600)
+    return JsonResponse(data)
+
+
+def timezone_now_iso():
+    from django.utils import timezone
+    return timezone.now().isoformat(timespec="seconds")
