@@ -18,6 +18,7 @@
   <a class="btn" href="{% url 'scanner' %}" style="margin-top:18px">{{ t.open_scanner }}</a>
   <a class="link" href="{% url 'check_file' %}">{{ t.home_file }}</a>
   <a class="link" href="{% url 'apply_home' %}">{% if lang == "so" %}Codso dukumeenti online{% else %}Apply for a document online{% endif %}</a>
+  <a class="link" href="{% url 'report_status' %}">{% if lang == "so" %}Natiijada warbixinta{% else %}Report follow-up{% endif %}</a>
   <a class="link" href="{% url 'stats' %}">{% if lang == "so" %}Tirakoobka dadweynaha{% else %}Public statistics{% endif %}</a>
   <a class="link" href="{% url 'track' %}">{% if lang == "so" %}Raadi codsigaaga{% else %}Track your application{% endif %}</a>
 </div></div>

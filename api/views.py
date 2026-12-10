@@ -172,3 +172,43 @@ def document_revoke(request, public_id):
         doc.revoke(key.service_user, reason)
         _audit(key, "revoked", doc, reason)
     return JsonResponse(_doc_json(request, doc))
+
+
+@api_endpoint("GET", stats=True)
+def statistics(request):
+    """Anonymous totals for the key's organisation: no names, numbers or other personal data.
+    Query: ?from=YYYY-MM-DD&to=YYYY-MM-DD (default: the last 12 months)."""
+    from datetime import timedelta
+    from django.db.models import Count
+    from django.db.models.functions import TruncMonth
+    from django.utils import timezone
+    from django.utils.dateparse import parse_date
+    from verify.models import ScanLog
+
+    ministry = request.api_key.ministry
+    now = timezone.now()
+    d_to = parse_date(request.GET.get("to", "") or "") or now.date()
+    d_from = parse_date(request.GET.get("from", "") or "") or (d_to - timedelta(days=365))
+    if d_from > d_to or (d_to - d_from).days > 3660:
+        return err(400, "bad_period", "Use from <= to, at most 10 years.")
+    start = timezone.make_aware(timezone.datetime.combine(d_from, timezone.datetime.min.time()))
+    end = timezone.make_aware(timezone.datetime.combine(d_to + timedelta(days=1), timezone.datetime.min.time()))
+    issued = Document.objects.filter(ministry=ministry, issued_at__gte=start, issued_at__lt=end).exclude(
+        status=Document.Status.DRAFT)
+    checks = ScanLog.objects.filter(document__ministry=ministry, scanned_at__gte=start, scanned_at__lt=end)
+    month = lambda qs, f: [{"month": r["m"].strftime("%Y-%m"), "count": r["n"]}  # noqa: E731
+                           for r in qs.annotate(m=TruncMonth(f)).values("m").annotate(n=Count("id")).order_by("m")]
+    return JsonResponse({
+        "organisation": ministry.name,
+        "period": {"from": d_from.isoformat(), "to": d_to.isoformat()},
+        "issued": {
+            "total": issued.count(),
+            "revoked": issued.filter(status=Document.Status.REVOKED).count(),
+            "by_type": [{"document_type": r["doc_type__name"], "count": r["n"]}
+                        for r in issued.values("doc_type__name").annotate(n=Count("id")).order_by("-n")],
+            "by_month": month(issued, "issued_at"),
+        },
+        "checks": {"total": checks.count(),
+                   "valid": checks.filter(result=ScanLog.Result.VALID).count(),
+                   "by_month": month(checks, "scanned_at")},
+    })

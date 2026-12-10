@@ -5,6 +5,10 @@
   <p><strong>{{ doc.doc_type.name }}</strong>, {{ doc.ministry.name }}</p>
   {% if sent %}
     <p>{{ t.report_thanks }}</p>
+    {% if reference %}<p>{% if lang == "so" %}Lambarka tixraaca ee warbixintaada{% else %}Your reference number{% endif %}:<br>
+      <strong style="font-size:1.4rem;letter-spacing:.05em">{{ reference }}</strong></p>
+    <p class="note">{% if lang == "so" %}Keydso. Waxaad ku arki kartaa natiijada{% else %}Keep it. You can see the outcome at{% endif %}
+      <a class="link" href="{% url 'report_status' %}?ref={{ reference }}">{% url 'report_status' %}</a></p>{% endif %}
     <a class="link" href="{% url 'verify' token %}">{{ t.back }}</a>
   {% else %}
     <form method="post">{% csrf_token %}

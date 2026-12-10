@@ -1,0 +1,26 @@
+{% extends "portal/base.html" %}
+{% block title %}Organisations{% endblock %}
+{% block content %}
+<h1>Organisations</h1>
+<div class="card"><h2>Add an organisation</h2>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="create">
+  <div class="row">
+    <input type="text" name="name" placeholder="Name, e.g. Ministry of Health" required maxlength="200" style="width:auto;min-width:260px">
+    <select name="kind" style="width:auto"><option value="ministry">Ministry</option><option value="local">Local Government</option></select>
+    <input type="text" name="signatory_title" placeholder="Signatory title (shown under signature)" maxlength="150" style="width:auto;min-width:260px">
+    <input type="text" name="contact_info" placeholder="Phone or e-mail for questions" maxlength="200" style="width:auto;min-width:220px">
+    <input type="text" name="primary_color" value="#1f4fb5" maxlength="7" style="width:110px" aria-label="Colour">
+    <input type="file" name="logo" accept="image/png,image/jpeg" style="width:auto">
+    <button class="btn">Create</button></div></form>
+  <p class="mute">After creating it, add its people on the <a href="{% url 'portal:staff' %}">Staff</a> page and its certificate types under Design.</p></div>
+<div class="card"><div class="scroll"><table>
+  <tr><th>Organisation</th><th>Group</th><th>Details</th><th>Active</th><th></th></tr>
+  {% for r in rows %}<tr><form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="update"><input type="hidden" name="org" value="{{ r.o.pk }}">
+    <td><input type="text" name="name" value="{{ r.o.name }}" maxlength="200" style="min-width:200px"></td>
+    <td>{{ r.group }}</td>
+    <td><input type="text" name="signatory_title" value="{{ r.o.signatory_title }}" placeholder="Signatory title" maxlength="150"><input type="text" name="contact_info" value="{{ r.o.contact_info }}" placeholder="Contact" maxlength="200">
+      <div class="row"><input type="text" name="primary_color" value="{{ r.o.primary_color }}" maxlength="7" style="width:100px"><input type="file" name="logo" accept="image/png,image/jpeg" style="width:auto"></div></td>
+    <td><input type="checkbox" name="is_active" {% if r.o.is_active %}checked{% endif %}></td>
+    <td><button class="btn alt small">Save</button></td></form></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

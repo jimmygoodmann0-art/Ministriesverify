@@ -35,6 +35,13 @@ urlpatterns = [
         template_name="portal/password_change.html", success_url="/portal/")
         , name="password_change"),
     path("ping/", views.ping, name="ping"),
+    path("print-queue/", views.print_queue, name="print_queue"),
+    path("paper-register/", views.paper_register, name="paper_register"),
+    path("organisations/", views.organisations, name="organisations"),
+    path("reports/<int:pk>/outcome/", views.report_outcome, name="report_outcome"),
+    path("posters/", views.posters, name="posters"),
+    path("posters/<int:pk>.pdf", views.poster_pdf, name="poster_pdf"),
+    path("api-access/", views.api_access, name="api_access"),
     path("guide/", views.guide, name="guide"),
     path("security/", views.security, name="security"),
     path("security/audit.csv", views.audit_export, name="audit_export"),

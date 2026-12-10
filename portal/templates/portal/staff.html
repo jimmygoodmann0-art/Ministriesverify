@@ -20,7 +20,7 @@
   <p class="mute">Issuer: enters documents. Approver: checks and approves (a different person from the issuer). Admin: manages staff and design for the organisation.</p>
 </div>
 <div class="card"><div class="scroll"><table>
-  <tr><th>Name</th><th>Roles</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+  <tr><th>Name</th><th>Roles</th><th>Status</th><th>2FA</th><th>Last sign-in</th><th></th></tr>
   {% for r in rows %}<tr>
     <td>{{ r.u.get_full_name|default:r.u.username }}<br><span class="mute">{{ r.u.username }}</span></td>
     <td>{% for m in r.roles %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="remove_role"><input type="hidden" name="user" value="{{ r.u.pk }}"><input type="hidden" name="membership" value="{{ m.pk }}"><span class="badge">{{ m.ministry.name }}: {{ m.get_role_display }}</span> <button class="btn alt small" title="Remove this role" onclick="return confirm('Remove this role?')">&times;</button></form><br>{% endfor %}
@@ -28,10 +28,12 @@
         <select name="ministry" style="width:auto">{% for m in ministries %}<option value="{{ m.pk }}">{{ m.name }}</option>{% endfor %}</select>
         <select name="role" style="width:auto">{% for k, v in roles %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn alt small">Add role</button></form></td>
     <td>{% if r.u.is_active %}<span class="badge VALID">Active</span>{% else %}<span class="badge REVOKED">Switched off</span>{% endif %}</td>
+    <td>{% if r.mfa %}<span class="badge VALID">On</span>{% else %}<span class="badge EXPIRED">Not set</span>{% endif %}</td>
     <td>{{ r.u.last_login|date:"j M Y H:i"|default:"never" }}</td>
     <td class="row">
       <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset"><input type="hidden" name="user" value="{{ r.u.pk }}"><button class="btn alt small" onclick="return confirm('Make a new password for this person?')">New password</button></form>
+      {% if r.mfa %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset_2fa"><input type="hidden" name="user" value="{{ r.u.pk }}"><button class="btn alt small" onclick="return confirm('Reset two-factor login? They must set it up again.')">Reset 2FA</button></form>{% endif %}
       <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="user" value="{{ r.u.pk }}"><button class="btn alt small">{% if r.u.is_active %}Switch off{% else %}Switch on{% endif %}</button></form></td>
-  </tr>{% empty %}<tr><td colspan="5">No staff yet.</td></tr>{% endfor %}
+  </tr>{% empty %}<tr><td colspan="6">No staff yet.</td></tr>{% endfor %}
 </table></div></div>
 {% endblock %}

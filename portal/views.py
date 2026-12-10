@@ -616,10 +616,10 @@ def registry(request):
 
 
 # ---------- reissue / renewal ----------
-KEEP_KEYS = ("copy_no", "tracking_no", "online_application", "application_note", "accepted_by",
+KEEP_KEYS = ("printed_at", "printed_by", "copy_no", "tracking_no", "online_application", "application_note", "accepted_by",
              "deceased_on", "death_doc", "paper_serial")
 NOT_COPIED = ("tracking_no", "online_application", "application_note", "accepted_by", "paper_serial",
-              "payment_method", "payment_ref", "fee_paid", "receipt_no")
+              "payment_method", "payment_ref", "fee_paid", "receipt_no", "printed_at", "printed_by")
 
 
 def _replacement_data(old, duplicate=False):
@@ -721,7 +721,8 @@ def twofa_setup(request):
         error = "That code is not correct. Check the phone clock is automatic, then try the newest code."
     uri = totp.otpauth_uri(device.secret, user.get_username(), "Document Verification")
     return render(request, "portal/twofa_setup.html", {
-        "enabled": False, "svg": totp.qr_svg(uri), "secret": device.secret, "error": error,
+        "enabled": False, "svg": totp.qr_svg(uri), "secret": device.secret,
+        "secret_spaced": " ".join(device.secret[i:i + 4] for i in range(0, len(device.secret), 4)), "error": error,
         "required": required_for(user)})
 
 
@@ -1195,15 +1196,12 @@ def doc_serial(request, pk):
     doc = get_object_or_404(visible_documents(request.user), pk=pk)
     if not has_role(request.user, doc.ministry_id, "issuer") or doc.status != Document.Status.ACTIVE:
         raise PermissionDenied
-    serial = request.POST.get("serial", "").strip().upper()
-    if not re.fullmatch(r"[A-Z0-9-]{3,40}", serial):
-        messages.error(request, "Use letters, numbers and dashes only, 3 to 40 characters.")
-    elif Document.objects.filter(ministry=doc.ministry, data__paper_serial=serial).exclude(pk=doc.pk).exists():
-        messages.error(request, "That paper serial is already recorded on another document. Check the stock.")
+    from .paper import record_print
+    error = record_print(doc, request.POST.get("serial", ""), request.user)
+    if error:
+        messages.error(request, error)
     else:
-        doc.data = {**(doc.data or {}), "paper_serial": serial}
-        doc.save(update_fields=["data"])
-        _audit(request, "serial_recorded", doc, serial)
+        _audit(request, "serial_recorded", doc, doc.data.get("paper_serial", ""))
         messages.success(request, "Paper serial recorded.")
     return redirect("portal:doc_detail", pk=doc.pk)
 
@@ -1384,6 +1382,10 @@ def staff(request):
                     user.save(update_fields=["password"])
                     _audit(request, "staff_password_reset", detail=user.username)
                     shown_user = user
+                elif action == "reset_2fa":
+                    TotpDevice.objects.filter(user=user).delete()
+                    _audit(request, "staff_2fa_reset", detail=user.username)
+                    messages.success(request, f"Two-factor login reset for {user.username}. They set it up again at next sign-in.")
                 elif action == "toggle":
                     if user.pk == actor.pk:
                         raise ValueError("You cannot switch off your own account.")
@@ -1411,7 +1413,8 @@ def staff(request):
         users, scope = _manageable_users(actor)
     rows = []
     for u in users.prefetch_related("memberships__ministry"):
-        rows.append({"u": u, "roles": [m for m in u.memberships.all() if m.ministry_id in scope]})
+        rows.append({"u": u, "roles": [m for m in u.memberships.all() if m.ministry_id in scope],
+                     "mfa": TotpDevice.objects.filter(user=u, confirmed=True).exists()})
     return render(request, "portal/staff.html", {
         "rows": rows, "ministries": ministries, "roles": [(k, v) for k, v in ROLE_NAMES.items()
                                                         if k != "admin" or actor.is_superuser],
@@ -1422,3 +1425,203 @@ def staff(request):
 def ping(request):
     """Keeps the session alive when the person clicks "Stay signed in" (the request itself renews the idle timer)."""
     return HttpResponse(status=204)
+
+
+# ---------------------------------------------------------------- printing queue and lost paper register
+@staff_required
+def print_queue(request):
+    from .paper import record_print
+    docs = visible_documents(request.user).filter(status=Document.Status.ACTIVE, is_legacy=False)
+    if request.method == "POST":
+        done, problems = 0, []
+        for doc in docs.filter(pk__in=[p for p in request.POST.getlist("doc") if p.isdigit()]):
+            if not has_role(request.user, doc.ministry_id, "issuer"):
+                continue
+            serial = request.POST.get(f"serial_{doc.pk}", "")
+            err = record_print(doc, serial, request.user)
+            if err:
+                problems.append(f"{doc.holder_name}: {err}")
+            else:
+                _audit(request, "printed", doc, doc.data.get("paper_serial", ""))
+                done += 1
+        if done:
+            messages.success(request, f"{done} certificate(s) marked as printed.")
+        for text in problems[:5]:
+            messages.error(request, text)
+        return redirect("portal:print_queue")
+    waiting = [d for d in docs.order_by("issued_at")[:400] if not (d.data or {}).get("printed_at")]
+    printed = [d for d in docs.order_by("-issued_at")[:400] if (d.data or {}).get("printed_at")][:50]
+    return render(request, "portal/print_queue.html", {"waiting": waiting, "printed": printed})
+
+
+@staff_required
+def paper_register(request):
+    from . import paper
+    if not _is_admin_somewhere(request.user):
+        raise PermissionDenied
+    scope = ministry_ids(request.user, "admin")
+    orgs = Ministry.objects.filter(pk__in=scope, is_active=True).order_by("name")
+    if request.method == "POST":
+        ip = request.META.get("REMOTE_ADDR")
+        action = request.POST.get("action")
+        try:
+            org = orgs.filter(pk=request.POST.get("ministry")).first()
+            if action == "clear":
+                paper.clear_lost(request.user, request.POST.get("entry", "0"), ip)
+                messages.success(request, "Marked as found. Certificates on those sheets are no longer flagged.")
+            elif action == "stock":
+                if org is None:
+                    raise ValueError("Choose an organisation.")
+                paper.add_stock(request.user, request.POST.get("first", ""), request.POST.get("last", ""), org.pk,
+                                request.POST.get("note", ""), ip)
+                messages.success(request, "Batch recorded. From now on only sheets in a recorded batch can be used for "
+                                          f"{org.name}.")
+            elif action == "unstock":
+                paper.remove_stock(request.user, request.POST.get("batch", "0"), ip)
+                messages.success(request, "Batch removed.")
+            else:
+                paper.add_lost(request.user, request.POST.get("first", ""), request.POST.get("last", ""),
+                               request.POST.get("note", ""), org.pk if org else None, ip)
+                messages.warning(request, "Added to the lost paper register. Any certificate already printed on these "
+                                          "sheets is flagged below and on its public verification page.")
+        except (ValueError, TypeError) as exc:
+            messages.error(request, str(exc))
+        return redirect("portal:paper_register")
+    entries = []
+    for e in paper.lost_entries(force=True):
+        if e["ministry"] is None or e["ministry"] in scope:
+            entries.append({**e, "docs": paper.affected_documents(e),
+                            "org": Ministry.objects.filter(pk=e["ministry"]).first() if e["ministry"] else None})
+    stock = [{"org": o, "batches": paper.stock_summary(o.pk)} for o in orgs]
+    return render(request, "portal/paper_register.html", {"entries": entries, "stock": stock, "orgs": orgs})
+
+
+# ---------------------------------------------------------------- organisations (replaces the raw admin screens)
+@staff_required
+def organisations(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    from django.utils.text import slugify
+    from ministries.groups import LOCAL, LOCAL_PREFIX, group_of, local_slugs
+    if request.method == "POST":
+        action = request.POST.get("action")
+        name = request.POST.get("name", "").strip()[:200]
+        color = request.POST.get("primary_color", "").strip() or "#0b5d3b"
+        try:
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise ValueError("Colour must look like #0b5d3b.")
+            logo = request.FILES.get("logo")
+            if logo and (logo.size > 2 * 1024 * 1024 or logo.content_type not in ("image/png", "image/jpeg")):
+                raise ValueError("Logo must be a PNG or JPEG under 2 MB.")
+            if action == "create":
+                if len(name) < 3:
+                    raise ValueError("Give the organisation a name.")
+                base = slugify(name)[:60] or "organisation"
+                slug = (LOCAL_PREFIX if request.POST.get("kind") == "local" else "") + base
+                if slug == LOCAL_PREFIX + base and base.startswith(LOCAL_PREFIX):
+                    slug = base
+                if Ministry.objects.filter(slug=slug).exists() or Ministry.objects.filter(name__iexact=name).exists():
+                    raise ValueError("An organisation with that name already exists.")
+                org = Ministry.objects.create(name=name, slug=slug, primary_color=color,
+                                              signatory_title=request.POST.get("signatory_title", "").strip()[:150],
+                                              contact_info=request.POST.get("contact_info", "").strip()[:200])
+                if logo:
+                    org.logo = logo
+                    org.save(update_fields=["logo"])
+                local_slugs(force=True)
+                from .paper import set_org_prefix
+                set_org_prefix(request.user, org.pk, request.POST.get("serial_prefix", ""), request.META.get("REMOTE_ADDR"))
+                _audit(request, "organisation_created", detail=f"{name} ({slug})")
+                messages.success(request, f"{name} created. Add its staff on the Staff page, and its document types under Design.")
+            elif action == "update":
+                org = get_object_or_404(Ministry, pk=request.POST.get("org"))
+                if len(name) >= 3 and not Ministry.objects.filter(name__iexact=name).exclude(pk=org.pk).exists():
+                    org.name = name
+                org.primary_color = color
+                org.signatory_title = request.POST.get("signatory_title", "").strip()[:150]
+                org.contact_info = request.POST.get("contact_info", "").strip()[:200]
+                org.is_active = request.POST.get("is_active") == "on"
+                if logo:
+                    org.logo = logo
+                org.save()
+                from .paper import set_org_prefix
+                set_org_prefix(request.user, org.pk, request.POST.get("serial_prefix", ""), request.META.get("REMOTE_ADDR"))
+                _audit(request, "organisation_updated", detail=org.name)
+                messages.success(request, "Saved.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("portal:organisations")
+    from ministries.groups import current_section
+    orgs = Ministry.objects.order_by("name")
+    section = current_section.get()
+    from .paper import org_prefixes
+    prefixes = org_prefixes(force=True)
+    rows = [{"o": o, "prefix": prefixes.get(o.pk, ""),
+             "group": "Local Government" if group_of(o.slug) == LOCAL else "Ministry"} for o in orgs
+            if section == "all" or group_of(o.slug) == section]
+    return render(request, "portal/organisations.html", {"rows": rows})
+
+
+@staff_required
+def report_outcome(request, pk):
+    """Close a public report with an outcome the reporter can read on the follow-up page."""
+    rep = get_object_or_404(Report.objects.filter(document__in=visible_documents(request.user)), pk=pk)
+    if request.method != "POST" or not has_role(request.user, rep.document.ministry_id, "admin"):
+        raise PermissionDenied
+    from verify.reports import OUTCOMES, save_outcome
+    code = request.POST.get("outcome", "")
+    if code not in OUTCOMES:
+        messages.error(request, "Choose an outcome.")
+        return redirect("portal:reports")
+    save_outcome(rep, request.user, code, request.POST.get("note", ""), request.META.get("REMOTE_ADDR"))
+    _audit(request, "report_closed", rep.document, f"{code}: {rep.reason[:80]}")
+    messages.success(request, "Report closed. The reporter can now see the outcome.")
+    return redirect("portal:reports")
+
+
+@staff_required
+def posters(request):
+    orgs = Ministry.objects.filter(pk__in=ministry_ids(request.user), is_active=True).order_by("name")
+    return render(request, "portal/posters.html", {"orgs": orgs})
+
+
+@staff_required
+def poster_pdf(request, pk):
+    from documents.poster import build_poster_pdf
+    org = get_object_or_404(Ministry.objects.filter(pk__in=ministry_ids(request.user)), pk=pk)
+    resp = HttpResponse(build_poster_pdf(org), content_type="application/pdf")
+    resp["Content-Disposition"] = f'inline; filename="verify-poster-{org.slug}.pdf"'
+    return resp
+
+
+@staff_required
+def api_access(request):
+    """Read-only statistics keys for other agencies (full integration keys are still made by a super admin in the admin)."""
+    import secrets
+    from api.auth import STATS_PREFIX
+    from api.models import ApiKey, hash_key
+    if not _is_admin_somewhere(request.user):
+        raise PermissionDenied
+    scope = ministry_ids(request.user, "admin")
+    orgs = Ministry.objects.filter(pk__in=scope, is_active=True).order_by("name")
+    raw = None
+    if request.method == "POST":
+        if request.POST.get("action") == "create":
+            org = get_object_or_404(orgs, pk=request.POST.get("ministry"))
+            label = request.POST.get("name", "").strip()[:80]
+            if len(label) < 3:
+                messages.error(request, "Say who the key is for, e.g. Statistics Office.")
+            else:
+                raw = "pv_" + secrets.token_urlsafe(32)
+                ApiKey.objects.create(ministry=org, name=STATS_PREFIX + label, prefix=raw[:10], key_hash=hash_key(raw))
+                _audit(request, "api_key_created", detail=f"{label} @ {org.name}")
+        else:
+            key = get_object_or_404(ApiKey.objects.filter(ministry_id__in=scope, name__startswith=STATS_PREFIX),
+                                    pk=request.POST.get("key"))
+            key.is_active = not key.is_active
+            key.save(update_fields=["is_active"])
+            _audit(request, "api_key_active" if key.is_active else "api_key_disabled", detail=key.name[:80])
+            return redirect("portal:api_access")
+    keys = ApiKey.objects.filter(ministry_id__in=scope, name__startswith=STATS_PREFIX).select_related("ministry")
+    return render(request, "portal/api_access.html", {
+        "keys": keys, "orgs": orgs, "raw": raw, "prefix": STATS_PREFIX, "base": settings.VERIFY_BASE_URL})

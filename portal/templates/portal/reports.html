@@ -12,10 +12,15 @@
     <span class="mute">{{ r.document.doc_type.name }}, {{ r.document.ministry.name }}</span>
     <span class="badge {{ r.document.effective_status }}">{% if r.document.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ r.document.effective_status }}{% endif %}</span></div>
   <p>{{ r.reason }}</p>
-  <p class="mute">{{ r.created_at|date:"j M Y H:i" }}{% if r.contact %}, contact: {{ r.contact }}{% endif %}</p>
+  <p class="mute">Ref {{ r.pk|stringformat:"05d" }} &middot; {{ r.created_at|date:"j M Y H:i" }}{% if r.contact %}, contact: {{ r.contact }}{% endif %}</p>
   {% if r.status == "open" %}
     {% if r.document.ministry_id in admin_ids or user.is_superuser %}
-    <form method="post" action="{% url 'portal:report_close' r.pk %}">{% csrf_token %}<button class="btn alt">Mark as reviewed</button></form>
+    <form method="post" action="{% url 'portal:report_outcome' r.pk %}" class="row">{% csrf_token %}
+      <select name="outcome" style="width:auto" required><option value="">Outcome...</option>
+        <option value="confirmed_fake">Confirmed fake / withdrawn</option><option value="genuine">Checked, genuine</option>
+        <option value="needs_info">Need more information</option><option value="no_action">Reviewed, no action</option></select>
+      <input type="text" name="note" maxlength="120" placeholder="Short note the reporter will see (optional)" style="width:auto;min-width:260px">
+      <button class="btn alt">Close report</button></form>
     {% else %}<span class="mute">A ministry admin must review this.</span>{% endif %}
   {% else %}
     <span class="mute">Reviewed by {{ r.handled_by.get_username|default:"-" }}, {{ r.handled_at|date:"j M Y" }}</span>

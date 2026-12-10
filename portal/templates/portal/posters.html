@@ -1,0 +1,7 @@
+{% extends "portal/base.html" %}
+{% block title %}Posters{% endblock %}
+{% block content %}
+<h1>Public notice posters</h1>
+<p class="mute">An A4 sign for office walls, in Somali and English, with a QR code that opens the public verification site. Print it in colour and put it where people collect certificates.</p>
+<div class="card"><table>{% for o in orgs %}<tr><td>{{ o.name }}</td><td><a class="btn small" href="{% url 'portal:poster_pdf' o.pk %}" target="_blank">Open PDF</a></td></tr>{% empty %}<tr><td>No organisations.</td></tr>{% endfor %}</table></div>
+{% endblock %}

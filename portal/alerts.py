@@ -67,6 +67,31 @@ def compute_alerts(user=None):
             add("high" if size > 0.95 * limit else "medium", f"Database is {size:.0f} MB of {limit:.0f} MB",
                 "Free databases stop accepting writes when full. Upgrade the plan or move photos and PDFs to a disk.", "portal:health")
 
+    try:
+        from .paper import affected_documents, lost_entries
+        mine = set(docs.values_list("pk", flat=True))
+        hit = sum(1 for e in lost_entries() for d in affected_documents(e) if d.pk in mine)
+        if hit:
+            add("high", f"{hit} certificate(s) printed on paper reported lost or stolen",
+                "Check each one with the holder and revoke any that are not genuine.", "portal:paper_register")
+    except Exception:
+        pass
+    try:
+        from ministries.models import Ministry
+        from .access import ministry_ids
+        from .paper import stock_summary
+        low = int(os.environ.get("PAPER_LOW_STOCK", "50"))
+        for m in Ministry.objects.filter(pk__in=set(docs.values_list("ministry_id", flat=True)) | set(
+                ministry_ids(user, "admin") if user else []), is_active=True):
+            batches = stock_summary(m.pk)
+            if batches and sum(b["left"] for b in batches) < low:
+                add("medium", f"{m.name}: only {sum(b['left'] for b in batches)} sheets of security paper left",
+                    "Order more paper and record the new batch on the Lost paper register page.", "portal:paper_register")
+    except Exception:
+        pass
+    waiting_print = docs.filter(status=Document.Status.ACTIVE, is_legacy=False).exclude(data__has_key="printed_at").count()
+    if waiting_print >= 20:
+        add("info", f"{waiting_print} approved certificates are waiting to be printed", "Open the printing queue.", "portal:print_queue")
     hot = (ScanLog.objects.filter(scanned_at__gte=now - timedelta(hours=24), document__in=docs)
            .values("document_id").annotate(n=Count("id")).filter(n__gte=30).order_by("-n")[:3])
     for row in hot:

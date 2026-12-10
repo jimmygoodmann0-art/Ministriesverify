@@ -10,6 +10,7 @@ urlpatterns = [
     path("apply/", views.apply_home, name="apply_home"),
     path("apply/<int:type_id>/", views.apply_form, name="apply_form"),
     path("stats/", views.stats, name="stats"),
+    path("report-status/", views.report_status, name="report_status"),
     path("track/", views.track, name="track"),
     path("scan/", views.scanner, name="scanner"),
     path("scan/offline-list", views.scan_offline_list, name="scan_offline_list"),

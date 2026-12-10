@@ -26,7 +26,8 @@
   <h2>2. Add this account</h2>
   <div style="max-width:220px;margin:8px auto;background:#fff">{{ svg|safe }}</div>
   <p class="mute">On the same phone, or if scanning is not possible, choose "enter a setup key" and type:</p>
-  <code class="link">{{ secret }}</code>
+  <code class="link" style="font-size:18px;letter-spacing:.08em">{{ secret_spaced }}</code>
+  <p class="mute">Type it without the spaces. Account name: your username. Type of key: time-based.</p>
   <h2 style="margin-top:16px">3. Enter the 6-digit code</h2>
   <form method="post">{% csrf_token %}
     <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required placeholder="123456">

@@ -112,3 +112,146 @@ class SessionLimitTests(TestCase):
         r = self.client.get("/portal/")
         self.assertEqual(r.status_code, 302)
         self.assertIn("expired=1", r["Location"])
+
+
+class PaperControlTests(TestCase):
+    def test_lost_range_blocks_printing_and_flags_printed_certificates(self):
+        from .paper import add_lost, affected_documents, lost_entries, record_print
+        ministry = Ministry.objects.create(name="M", slug="m")
+        dt = DocumentType.objects.create(ministry=ministry, name="T", layout="letter")
+        user = User.objects.create_user("u", password="x")
+        printed = Document.objects.create(ministry=ministry, doc_type=dt, holder_name="A", created_by=user,
+                                          status=Document.Status.ACTIVE, data={"paper_serial": "A0001050"})
+        fresh = Document.objects.create(ministry=ministry, doc_type=dt, holder_name="B", created_by=user,
+                                        status=Document.Status.ACTIVE, data={})
+        other = Ministry.objects.create(name="Other", slug="other")
+        add_lost(user, "A0001000", "A0001100", "stolen", org=ministry.pk)
+        entry = lost_entries(force=True)[0]
+        self.assertEqual([d.pk for d in affected_documents(entry)], [printed.pk])
+        self.assertIn("lost or stolen", record_print(fresh, "A0001075", user))
+        from .paper import lost_entry_for
+        self.assertIsNone(lost_entry_for("A0001075", other.pk))  # another organisation's stock is unaffected
+        self.assertIsNone(record_print(fresh, "A0002000", user))
+        fresh.refresh_from_db()
+        self.assertEqual(fresh.data["paper_serial"], "A0002000")
+        self.assertIn("printed_at", fresh.data)
+
+
+class ReportFollowUpTests(TestCase):
+    def test_reference_roundtrip_and_tamper(self):
+        from verify.models import Report
+        from verify.reports import make_reference, parse_reference, save_outcome, get_outcome
+        ministry = Ministry.objects.create(name="M", slug="m")
+        dt = DocumentType.objects.create(ministry=ministry, name="T", layout="letter")
+        user = User.objects.create_user("u", password="x")
+        doc = Document.objects.create(ministry=ministry, doc_type=dt, holder_name="A", created_by=user,
+                                      status=Document.Status.ACTIVE, data={})
+        rep = Report.objects.create(document=doc, reason="fake")
+        ref = make_reference(rep)
+        self.assertEqual(parse_reference(ref), rep.pk)
+        self.assertIsNone(parse_reference(ref[:-1] + ("A" if ref[-1] != "A" else "B")))
+        self.assertIsNone(get_outcome(rep))
+        save_outcome(rep, user, "genuine", "checked with the registry")
+        self.assertEqual(get_outcome(rep), ("genuine", "checked with the registry"))
+        self.assertContains(self.client.get("/report-status/?ref=" + ref), "genuine")
+
+
+class OrganisationTests(TestCase):
+    def test_local_government_organisation_gets_lg_slug_and_group(self):
+        from ministries.groups import LOCAL, group_of, local_slugs
+        root = User.objects.create_superuser("root", password="x")
+        self.client.force_login(root)
+        self.client.post("/portal/organisations/", {"action": "create", "name": "Bosaso Local Government",
+                                                    "kind": "local", "primary_color": "#0b5d3b"})
+        org = Ministry.objects.get(name="Bosaso Local Government")
+        self.assertTrue(org.slug.startswith("lg-"))
+        local_slugs(force=True)
+        self.assertEqual(group_of(org.slug), LOCAL)
+
+
+class SerialPrefixTests(TestCase):
+    def test_each_organisation_needs_its_own_prefix_and_sheets(self):
+        from .paper import prefix_error, set_org_prefix
+        a = Ministry.objects.create(name="A", slug="a")
+        b = Ministry.objects.create(name="B", slug="b")
+        user = User.objects.create_user("u", password="x")
+        set_org_prefix(user, a.pk, "GAR-")
+        with self.assertRaises(ValueError):
+            set_org_prefix(user, b.pk, "GAR-1")  # overlaps with GAR-
+        set_org_prefix(user, b.pk, "MOH-")
+        self.assertIsNone(prefix_error("GAR-000123", a.pk))
+        self.assertIn("start with GAR-", prefix_error("MOH-000123", a.pk))
+
+
+class PaperControlTests(TestCase):
+    def setUp(self):
+        self.ministry = Ministry.objects.create(name="M", slug="m")
+        self.dt = DocumentType.objects.create(ministry=self.ministry, name="T", layout="letter")
+        self.user = User.objects.create_user("p", password="x")
+
+    def _doc(self, **data):
+        return Document.objects.create(ministry=self.ministry, doc_type=self.dt, holder_name="A", created_by=self.user,
+                                       status=Document.Status.ACTIVE, data=data)
+
+    def test_range_matching_and_printing_rules(self):
+        from . import paper
+        paper.add_lost(self.user, "A0001000", "A0001010", "stolen")
+        paper.add_stock(self.user, "A0001000", "A0001999", self.ministry.pk)
+        self.assertIsNotNone(paper.lost_entry_for("a0001005"))
+        self.assertIsNone(paper.lost_entry_for("A0001011"))
+        self.assertIsNone(paper.lost_entry_for("B0001005"))
+        doc = self._doc()
+        self.assertIn("lost or stolen", paper.record_print(doc, "A0001005", self.user))
+        self.assertIn("not in a batch", paper.record_print(doc, "A0002000", self.user))
+        self.assertIsNone(paper.record_print(doc, "A0001500", self.user))
+        self.assertIn("printed_at", Document.objects.get(pk=doc.pk).data)
+        other = self._doc()
+        self.assertIn("already recorded", paper.record_print(other, "A0001500", self.user))
+        summary = paper.stock_summary(self.ministry.pk)[0]
+        self.assertEqual((summary["total"], summary["printed"], summary["lost_unused"], summary["left"]), (1000, 1, 11, 988))
+
+    def test_certificates_already_printed_on_lost_paper_are_found(self):
+        from . import paper
+        doc = self._doc(paper_serial="A0005005")
+        paper.add_lost(self.user, "A0005000", "A0005010", "")
+        entry = paper.lost_entries(force=True)[0]
+        self.assertEqual([d.pk for d in paper.affected_documents(entry)], [doc.pk])
+        paper.clear_lost(self.user, entry["id"])
+        self.assertEqual(paper.lost_entries(force=True), [])
+
+
+class ReportFollowUpTests(TestCase):
+    def test_reference_roundtrip_and_forgery(self):
+        from verify.reports import make_reference, parse_reference
+        ministry = Ministry.objects.create(name="M", slug="m")
+        dt = DocumentType.objects.create(ministry=ministry, name="T", layout="letter")
+        user = User.objects.create_user("r", password="x")
+        doc = Document.objects.create(ministry=ministry, doc_type=dt, holder_name="A", created_by=user, data={})
+        rep = Report.objects.create(document=doc, reason="fake")
+        ref = make_reference(rep)
+        self.assertEqual(parse_reference(ref.lower()), rep.pk)
+        self.assertIsNone(parse_reference("RPT-%05d-0000" % rep.pk) if not ref.endswith("-0000") else None)
+        self.assertEqual(self.client.get("/report-status/?ref=" + ref).status_code, 200)
+
+
+class OrganisationTests(TestCase):
+    def test_local_government_slug_prefix_is_grouped_as_local(self):
+        from ministries.groups import group_of, local_slugs
+        Ministry.objects.create(name="Bosaso Local Government", slug="lg-bosaso")
+        local_slugs(force=True)
+        self.assertEqual(group_of("lg-bosaso"), "local")
+        self.assertEqual(group_of("ministry-of-health"), "ministries")
+
+
+class StatisticsKeyTests(TestCase):
+    def test_statistics_key_reads_only_statistics(self):
+        from api.auth import STATS_PREFIX
+        from api.models import ApiKey, hash_key
+        ministry = Ministry.objects.create(name="M", slug="m")
+        ApiKey.objects.create(ministry=ministry, name=STATS_PREFIX + "Statistics Office", prefix="pv_test",
+                              key_hash=hash_key("pv_test_key"))
+        auth = {"HTTP_AUTHORIZATION": "Bearer pv_test_key"}
+        r = self.client.get("/api/v1/statistics/", **auth)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["issued"]["total"], 0)
+        self.assertEqual(self.client.get("/api/v1/document-types/", **auth).status_code, 403)

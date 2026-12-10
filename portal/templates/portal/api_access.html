@@ -1,0 +1,17 @@
+{% extends "portal/base.html" %}
+{% block title %}Statistics access{% endblock %}
+{% block content %}
+<h1>Statistics access for other agencies</h1>
+<p class="mute">Give a partner (for example a statistics office) a key that can only read anonymous totals for one organisation: documents issued, revoked, and checks, by type and month. It shows no names or personal data and cannot create, change or revoke anything.</p>
+{% if raw %}<div class="card" style="border-left:5px solid #15803D"><h2>Copy this key now</h2><p>It is shown only once.</p><code class="link" style="font-size:16px">{{ raw }}</code>
+  <p class="mute">Use: <code>curl -H "Authorization: Bearer KEY" "{{ base }}/api/v1/statistics/?from=2026-01-01&amp;to=2026-12-31"</code></p></div>{% endif %}
+<div class="card"><h2>New statistics key</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="create"><div class="row">
+  <select name="ministry" style="width:auto">{% for o in orgs %}<option value="{{ o.pk }}">{{ o.name }}</option>{% endfor %}</select>
+  <input type="text" name="name" placeholder="Who is it for? e.g. Statistics Office" required maxlength="80" style="width:auto;min-width:280px">
+  <button class="btn">Create key</button></div></form></div>
+<div class="card"><div class="scroll"><table><tr><th>For</th><th>Organisation</th><th>Key starts</th><th>Last used</th><th>Status</th><th></th></tr>
+{% for k in keys %}<tr><td>{{ k.name|slice:"8:" }}</td><td>{{ k.ministry.name }}</td><td><code>{{ k.prefix }}...</code></td><td>{{ k.last_used_at|date:"j M Y H:i"|default:"never" }}</td>
+  <td>{% if k.is_active %}<span class="badge VALID">Active</span>{% else %}<span class="badge REVOKED">Off</span>{% endif %}</td>
+  <td><form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="key" value="{{ k.pk }}"><button class="btn alt small">{% if k.is_active %}Switch off{% else %}Switch on{% endif %}</button></form></td></tr>
+{% empty %}<tr><td colspan="6">No statistics keys yet.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

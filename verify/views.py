@@ -34,6 +34,18 @@ def _log(request, result, document=None):
     )
 
 
+def _paper_alert(doc):
+    """True when the certificate was printed on a sheet that is now on the lost / stolen paper register."""
+    serial = ((doc.data or {}).get("paper_serial") if doc else "") or ""
+    if not serial:
+        return False
+    try:
+        from portal.paper import lost_entry_for
+        return lost_entry_for(serial, doc.ministry_id) is not None
+    except Exception:
+        return False
+
+
 def _result(request, state, doc=None, message="", token="", status=200):
     t = STRINGS[get_lang(request)]
     return _page(request, "verify/result.html", {
@@ -43,7 +55,20 @@ def _result(request, state, doc=None, message="", token="", status=200):
         "brand": _brand(doc),
         "cert": _cert(doc),
         "deceased_on": _fmt_iso((doc.data or {}).get("deceased_on")) if doc else "",
+        "paper_alert": _paper_alert(doc),
     }, status=status)
+
+
+def _paper_alert(doc):
+    """True when the sheet this certificate was printed on was later reported lost or stolen."""
+    serial = (doc.data or {}).get("paper_serial") if doc else ""
+    if not serial:
+        return False
+    try:
+        from portal.paper import lost_entry_for
+        return lost_entry_for(serial, doc.ministry_id) is not None
+    except Exception:
+        return False
 
 
 def _fmt_iso(value):
@@ -161,8 +186,10 @@ def report(request, token):
     if request.method == "POST":
         reason = request.POST.get("reason", "").strip()[:1000]
         if reason:
-            Report.objects.create(document=doc, reason=reason, ip=request.META.get("REMOTE_ADDR"),
-                                  contact=request.POST.get("contact", "").strip()[:150])
+            rep = Report.objects.create(document=doc, reason=reason, ip=request.META.get("REMOTE_ADDR"),
+                                        contact=request.POST.get("contact", "").strip()[:150])
+            from .reports import make_reference
+            ctx["reference"] = make_reference(rep)
             from api.webhooks import emit
             emit("report.created", doc, {"reason": reason})
             ctx["sent"] = True
@@ -405,3 +432,21 @@ def scan_offline_list(request):
 def timezone_now_iso():
     from django.utils import timezone
     return timezone.now().isoformat(timespec="seconds")
+
+
+@ratelimit(key="ip", rate="30/h", block=True)
+def report_status(request):
+    """Follow-up page: the person who reported a fake enters the reference number and sees the outcome."""
+    from .reports import OUTCOMES, get_outcome, parse_reference
+    ctx = {"ref": "", "found": False, "checked": False}
+    ref = (request.GET.get("ref") or "").strip()[:40]
+    if ref:
+        ctx.update(ref=ref, checked=True)
+        pk = parse_reference(ref)
+        rep = Report.objects.select_related("document__doc_type", "document__ministry").filter(pk=pk).first() if pk else None
+        if rep:
+            out = get_outcome(rep)
+            so = get_lang(request) == "so"
+            ctx.update(found=True, rep=rep, closed=rep.status == Report.Status.CLOSED,
+                       outcome=(OUTCOMES[out[0]][1 if so else 0] if out else ""), note=out[1] if out else "")
+    return _page(request, "verify/report_status.html", ctx)

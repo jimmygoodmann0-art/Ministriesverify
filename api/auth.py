@@ -12,7 +12,10 @@ def err(status, code, detail=""):
     return JsonResponse({"error": code, "detail": detail}, status=status)
 
 
-def api_endpoint(*methods):
+STATS_PREFIX = "[stats] "   # keys named like this can only read the anonymous statistics endpoint
+
+
+def api_endpoint(*methods, stats=False):
     """CSRF-exempt, rate limited, method-checked, Bearer-key authenticated."""
     def deco(view):
         @csrf_exempt
@@ -31,6 +34,8 @@ def api_endpoint(*methods):
                    .first())
             if key is None:
                 return err(401, "invalid_key", "Unknown or disabled API key.")
+            if key.name.startswith(STATS_PREFIX) and not stats:
+                return err(403, "statistics_key", "This key can only read /api/v1/statistics/.")
             ApiKey.objects.filter(pk=key.pk).update(last_used_at=timezone.now())
             request.api_key = key
             return view(request, *args, **kwargs)

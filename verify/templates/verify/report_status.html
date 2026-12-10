@@ -1,0 +1,16 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<div class="card"><div class="body">
+  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Natiijada warbixintaada{% else %}Outcome of your report{% endif %}</h1>
+  <form method="get"><label>{% if lang == "so" %}Lambarka tixraaca (RPT-...){% else %}Reference number (RPT-...){% endif %}</label>
+    <input type="text" name="ref" value="{{ ref }}" maxlength="40" required placeholder="RPT-00012-AB12">
+    <button>{% if lang == "so" %}Hubi{% else %}Check{% endif %}</button></form>
+  {% if checked and not found %}<p class="err"><strong>{% if lang == "so" %}Lambarkan lama helin. Hubi inuu sax yahay.{% else %}Reference not found. Check that it is typed correctly.{% endif %}</strong></p>{% endif %}
+  {% if found %}
+    <dl><dt>{% if lang == "so" %}Dukumeenti{% else %}Document{% endif %}</dt><dd>{{ rep.document.doc_type.name }}, {{ rep.document.ministry.name }}</dd>
+      <dt>{% if lang == "so" %}La diray{% else %}Sent{% endif %}</dt><dd>{{ rep.created_at|date:"j M Y" }}</dd></dl>
+    {% if closed %}<p><strong>{{ outcome|default:"Reviewed." }}</strong></p>{% if note %}<p>{{ note }}</p>{% endif %}
+    {% else %}<p>{% if lang == "so" %}Warbixintaada waa la helay, waana la eegayaa.{% else %}Your report was received and is being reviewed.{% endif %}</p>{% endif %}
+  {% endif %}
+</div></div>
+{% endblock %}

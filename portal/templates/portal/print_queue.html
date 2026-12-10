@@ -1,0 +1,26 @@
+{% extends "portal/base.html" %}
+{% block title %}Printing queue{% endblock %}
+{% block content %}
+<h1>Printing queue</h1>
+<p class="mute">Approved certificates that have not been marked as printed. Print each one (open the PDF), then type the serial number pre-printed on the security paper sheet used and press <b>Mark as printed</b>.</p>
+<form method="post">{% csrf_token %}
+<div class="card"><div class="scroll"><table>
+  <tr><th></th><th>Holder</th><th>Document</th><th>Number</th><th>Approved</th><th>PDF</th><th>Paper serial</th></tr>
+  {% for d in waiting %}<tr>
+    <td><input type="checkbox" name="doc" value="{{ d.pk }}"></td>
+    <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
+    <td>{{ d.doc_type.name }}<br><span class="mute">{{ d.ministry.name }}</span></td>
+    <td>{{ d.data.registration_no|default:"-" }}</td>
+    <td>{{ d.issued_at|date:"j M Y" }}</td>
+    <td><a class="btn alt small" href="{% url 'portal:doc_download' d.pk %}" target="_blank">Open</a></td>
+    <td><input type="text" name="serial_{{ d.pk }}" value="{{ d.data.paper_serial }}" maxlength="40" style="width:150px;text-transform:uppercase" placeholder="e.g. A0001234" autocapitalize="characters"></td>
+  </tr>{% empty %}<tr><td colspan="7">Nothing waiting. Every approved certificate has been printed.</td></tr>{% endfor %}
+</table></div>
+{% if waiting %}<p><button class="btn">Mark as printed</button> <span class="mute">Tick the certificates you printed. A sheet reported lost or already used is refused.</span></p>{% endif %}</div>
+</form>
+{% if printed %}<div class="card"><h2>Recently printed</h2><div class="scroll"><table>
+  <tr><th>Holder</th><th>Document</th><th>Paper serial</th><th>Printed</th><th>By</th></tr>
+  {% for d in printed %}<tr><td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td><td>{{ d.doc_type.name }}</td>
+    <td><code>{{ d.data.paper_serial }}</code></td><td>{{ d.data.printed_at|slice:":10" }}</td><td>{{ d.data.printed_by }}</td></tr>{% endfor %}
+</table></div></div>{% endif %}
+{% endblock %}

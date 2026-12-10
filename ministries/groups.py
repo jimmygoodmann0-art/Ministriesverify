@@ -13,9 +13,23 @@ LABELS = {LOCAL: "Local Government", MINISTRIES: "Ministries", ALL: "Everything"
 current_section = ContextVar("current_section", default=ALL)
 
 
-def local_slugs():
-    raw = os.environ.get("LOCAL_GOVERNMENT_SLUGS", "garowe-local-government")
-    return {s.strip() for s in raw.split(",") if s.strip()}
+LOCAL_PREFIX = "lg-"   # organisations created as "Local Government" on the Organisations page get this slug prefix
+_cache = {"at": 0.0, "data": set()}
+
+
+def local_slugs(force=False):
+    """Env list plus every organisation whose slug starts with lg-. Looked up at most every 30 seconds."""
+    import time
+    if not force and time.time() - _cache["at"] < 30:
+        return _cache["data"]
+    slugs = {s.strip() for s in os.environ.get("LOCAL_GOVERNMENT_SLUGS", "garowe-local-government").split(",") if s.strip()}
+    try:
+        from .models import Ministry
+        slugs |= set(Ministry.objects.filter(slug__startswith=LOCAL_PREFIX).values_list("slug", flat=True))
+    except Exception:
+        return slugs
+    _cache["at"], _cache["data"] = time.time(), slugs
+    return slugs
 
 
 def group_of(slug):
