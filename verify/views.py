@@ -276,7 +276,11 @@ def _apply_types():
 
 @ratelimit(key="ip", rate="30/m", block=True)
 def apply_home(request):
-    return _page(request, "verify/apply_home.html", {"types": _apply_types()})
+    from ministries.groups import local_slugs
+    types = list(_apply_types())
+    local = [t for t in types if t.ministry.slug in local_slugs()]
+    return _page(request, "verify/apply_home.html", {
+        "types": types, "local_types": local, "ministry_types": [t for t in types if t not in local]})
 
 
 @ratelimit(key="ip", rate="8/h", method="POST", block=True)
@@ -330,7 +334,7 @@ def stats(request):
     from django.db.models.functions import TruncMonth
     from django.utils import timezone
 
-    data = cache.get("public_stats_v1")
+    data = cache.get("public_stats_v2")
     if data is None:
         now = timezone.now()
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -354,6 +358,11 @@ def stats(request):
         for r in rows:
             r["issued_w"] = round(100 * r["issued"] / peak)
             r["checks_w"] = round(100 * r["checks"] / peak)
+        from ministries.groups import local_slugs
+        by_type_all = list(issued.values("ministry__name", "ministry__slug", "doc_type__name")
+                           .annotate(n=Count("id")).order_by("-n"))
+        by_type = [dict(r, group="local" if r["ministry__slug"] in local_slugs() else "ministries")
+                   for r in by_type_all[:20]]
         checks = ScanLog.objects.all()
         total_checks = checks.count()
         data = {
@@ -362,11 +371,13 @@ def stats(request):
             "checks_total": total_checks,
             "checks_30": checks.filter(scanned_at__gte=now - timedelta(days=30)).count(),
             "valid_pct": round(100 * checks.filter(result=ScanLog.Result.VALID).count() / total_checks) if total_checks else 0,
-            "by_type": list(issued.values("ministry__name", "doc_type__name").annotate(n=Count("id")).order_by("-n")[:15]),
+            "by_type": by_type,
+            "local_total": sum(r["n"] for r in by_type_all if r["ministry__slug"] in local_slugs()),
+            "ministry_total": sum(r["n"] for r in by_type_all if r["ministry__slug"] not in local_slugs()),
             "months": rows,
             "as_of": now,
         }
-        cache.set("public_stats_v1", data, 600)
+        cache.set("public_stats_v2", data, 600)
     return _page(request, "verify/stats.html", data)
 
 

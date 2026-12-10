@@ -3,8 +3,11 @@
 <div class="card"><div class="body">
   <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Codso dukumeenti online{% else %}Apply for a document online{% endif %}</h1>
   <p>{% if lang == "so" %}Buuxi foomka, waxaad heli doontaa lambar la socod. Kadib la nasoo qaado aqoonsigaaga iyo warqadaha lagu weydiiyo xafiiska.{% else %}Fill in the form and you get a tracking number. Then bring your ID and the papers the office asks for.{% endif %}</p>
-  {% for dt in types %}<a class="btn" href="{% url 'apply_form' dt.pk %}">{{ dt.name }} <span style="opacity:.75">· {{ dt.ministry.name }}</span></a>
-  {% empty %}<p class="note">{% if lang == "so" %}Codsiyada online hadda ma furna.{% else %}Online applications are not open yet.{% endif %}</p>{% endfor %}
+  {% if local_types %}<h2 style="font-size:1rem;margin:18px 0 6px">{% if lang == "so" %}Dawladda Hoose{% else %}Local Government{% endif %}</h2>
+  {% for dt in local_types %}<a class="btn" href="{% url 'apply_form' dt.pk %}">{{ dt.name }} <span style="opacity:.75">· {{ dt.ministry.name }}</span></a>{% endfor %}{% endif %}
+  {% if ministry_types %}<h2 style="font-size:1rem;margin:18px 0 6px">{% if lang == "so" %}Wasaaradaha{% else %}Ministries{% endif %}</h2>
+  {% for dt in ministry_types %}<a class="btn" href="{% url 'apply_form' dt.pk %}">{{ dt.name }} <span style="opacity:.75">· {{ dt.ministry.name }}</span></a>{% endfor %}{% endif %}
+  {% if not types %}<p class="note">{% if lang == "so" %}Codsiyada online hadda ma furna.{% else %}Online applications are not open yet.{% endif %}</p>{% endif %}
   <a class="link" href="{% url 'track' %}">{% if lang == "so" %}Raadi codsigaaga{% else %}Track your application{% endif %}</a>
 </div></div>
 {% endblock %}

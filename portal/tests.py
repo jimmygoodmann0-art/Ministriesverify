@@ -49,3 +49,23 @@ class GuideTests(TestCase):
         Membership.objects.create(user=user, ministry=ministry, role="issuer")
         self.client.force_login(user)
         self.assertEqual(self.client.get("/portal/guide/?lang=en").status_code, 200)
+
+
+class SectionTests(TestCase):
+    def test_section_switch_splits_local_government_from_ministries(self):
+        from ministries.groups import LOCAL, MINISTRIES, current_section
+        from .access import visible_documents
+        garowe = Ministry.objects.create(name="Garowe Local Government", slug="garowe-local-government")
+        awq = Ministry.objects.create(name="Ministry of Endowments", slug="ministry-of-endowments")
+        user = User.objects.create_user("both", password="x")
+        for m in (garowe, awq):
+            Membership.objects.create(user=user, ministry=m, role="issuer")
+            dt = DocumentType.objects.create(ministry=m, name="T", layout="letter")
+            Document.objects.create(ministry=m, doc_type=dt, holder_name=m.slug, created_by=user, data={})
+        self.assertEqual(visible_documents(user).count(), 2)
+        token = current_section.set(LOCAL)
+        self.assertEqual([d.ministry.slug for d in visible_documents(user)], ["garowe-local-government"])
+        current_section.reset(token)
+        token = current_section.set(MINISTRIES)
+        self.assertEqual([d.ministry.slug for d in visible_documents(user)], ["ministry-of-endowments"])
+        current_section.reset(token)

@@ -2,6 +2,7 @@
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.core.exceptions import PermissionDenied
 
 from documents.models import Document
@@ -30,7 +31,13 @@ def ministry_ids(user, role=None):
 
 
 def visible_documents(user):
-    return (Document.objects.filter(ministry_id__in=ministry_ids(user))
+    from ministries.groups import ALL, LOCAL, current_section, local_slugs
+    qs = Document.objects.filter(ministry_id__in=ministry_ids(user))
+    section = current_section.get()
+    if section != ALL:  # the "Local Government" / "Ministries" switch at the top of the portal
+        local = Q(ministry__slug__in=local_slugs())
+        qs = qs.filter(local) if section == LOCAL else qs.exclude(local)
+    return (qs
             .select_related("ministry", "doc_type", "created_by", "approved_by"))
 
 

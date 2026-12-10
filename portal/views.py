@@ -1263,13 +1263,11 @@ def alerts_cron(request):
     sent = False
     to = [a.strip() for a in os.environ.get("ALERT_EMAIL", "").split(",") if a.strip()]
     if items and to:
-        from django.core.mail import send_mail
+        from .mailer import send_alert_mail
         body = "\n\n".join(f"[{a['level'].upper()}] {a['title']}\n{a['detail']}" for a in items)
-        try:
-            send_mail("Verification system alerts: %d item(s)" % len(items), body, None, to, fail_silently=False)
-            sent = True
-        except Exception as exc:  # a mail problem must not hide the alerts from the response
-            return JsonResponse({"alerts": len(items), "sent": False, "error": str(exc)[:200]})
+        sent, error = send_alert_mail("Verification system alerts: %d item(s)" % len(items), body, to)
+        if error:
+            return JsonResponse({"alerts": len(items), "sent": False, "error": error})
     return JsonResponse({"alerts": len(items), "sent": sent})
 
 

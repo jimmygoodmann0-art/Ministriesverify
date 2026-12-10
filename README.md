@@ -146,3 +146,11 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Offline scanner** (`/scan/`): "Download list for offline use" stores hashed document IDs, state, expiry and security code on the phone (no names). Without internet the scanner uses that list and shows VALID / EXPIRED / REVOKED with the security code to compare. It cannot check the signature offline, and it cannot know about changes made after the last download.
 - **Tests**: `VERIFY_SIGNING_KEY=<32+ random characters> DEBUG=1 python manage.py test` (documents, verify, portal). They were written without being able to run Django, so fix any failing assumptions on first run.
 - **Migrations**: not committed yet (this needs a working Django). One time, on your computer or Render shell: `python manage.py makemigrations ministries documents verify portal api`, commit the `migrations/` folders, then set `ALLOW_AUTO_MIGRATIONS=0`.
+
+- **Alert e-mail through Google Apps Script** (no SMTP password needed): paste `docs/apps_script_mailer.gs` into a new Apps Script project, add the script property `TOKEN`, deploy it as a web app, then set `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` and `ALERT_EMAIL` on Render. If those are set they are used; otherwise the `EMAIL_HOST` settings are used.
+
+## Local Government and Ministries (presentation split)
+
+- Organisations listed in `LOCAL_GOVERNMENT_SLUGS` (comma separated, default `garowe-local-government`) are **Local Government**; all others are **Ministries**. To add a municipality, add its slug on Render. No database change.
+- Staff who can access both groups see tabs at the top of the portal (Everything / Local Government / Ministries). The choice is remembered and filters documents, applications, statistics and exports. Staff of only one group see no tabs and only their own work, as before.
+- The public "apply online" page and the public statistics page list the two groups separately.

@@ -113,6 +113,7 @@ h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px
 {% endwith %}</aside>
 {% endif %}
 <main>
+  {% if show_sections %}<div class="row" style="margin-bottom:14px">{% for key, label in sections %}<a class="btn {% if key != section %}alt{% endif %}" href="?section={{ key }}">{{ label }}</a>{% endfor %}</div>{% endif %}
   {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
