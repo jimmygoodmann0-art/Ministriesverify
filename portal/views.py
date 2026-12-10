@@ -1416,3 +1416,9 @@ def staff(request):
         "rows": rows, "ministries": ministries, "roles": [(k, v) for k, v in ROLE_NAMES.items()
                                                         if k != "admin" or actor.is_superuser],
         "new_password": new_password, "shown_user": shown_user})
+
+
+@login_required
+def ping(request):
+    """Keeps the session alive when the person clicks "Stay signed in" (the request itself renews the idle timer)."""
+    return HttpResponse(status=204)

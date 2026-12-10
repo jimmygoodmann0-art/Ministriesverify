@@ -50,6 +50,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "portal.middleware.SessionLimitMiddleware",
     "portal.section.SectionMiddleware",
     "portal.middleware.TwoFactorMiddleware",
     "portal.lang.PortalLanguageMiddleware",
@@ -153,3 +154,13 @@ if os.environ.get("EMAIL_HOST"):
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "verification@localhost")
+
+
+# ---- sessions: sign staff out after a period of inactivity and after a maximum total time ----
+SESSION_IDLE_MINUTES = max(5, int(os.environ.get("SESSION_IDLE_MINUTES", "30")))
+SESSION_MAX_HOURS = max(1, int(os.environ.get("SESSION_MAX_HOURS", "12")))
+SESSION_COOKIE_AGE = SESSION_IDLE_MINUTES * 60      # idle limit: renewed on every request
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"

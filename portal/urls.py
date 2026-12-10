@@ -34,6 +34,7 @@ urlpatterns = [
     path("account/password/", auth_views.PasswordChangeView.as_view(
         template_name="portal/password_change.html", success_url="/portal/")
         , name="password_change"),
+    path("ping/", views.ping, name="ping"),
     path("guide/", views.guide, name="guide"),
     path("security/", views.security, name="security"),
     path("security/audit.csv", views.audit_export, name="audit_export"),

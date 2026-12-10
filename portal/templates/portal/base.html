@@ -120,5 +120,12 @@ h1{font-size:1.75rem;letter-spacing:-.02em}.card{padding:22px}.stat{padding:20px
   {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
+{% if user.is_authenticated and not locked %}<div id="idlebox" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;background:#12306b;color:#fff;padding:12px 18px;border-radius:8px;box-shadow:0 8px 30px #0006;font-size:14px">
+You will be signed out soon because of inactivity. <button type="button" id="idlestay" class="btn" style="margin-left:10px;background:#fff;color:#12306b">Stay signed in</button></div>
+<script>(function(){var idle={{ idle_minutes|default:30 }}*60000,warn=60000,last=Date.now(),pinged=Date.now(),box=document.getElementById('idlebox');
+function ping(){pinged=last=Date.now();box.style.display='none';fetch('{% url "portal:ping" %}',{credentials:'same-origin'}).catch(function(){})}
+['click','keydown','mousemove','touchstart'].forEach(function(e){document.addEventListener(e,function(){last=Date.now();if(box.style.display==='none'&&Date.now()-pinged>120000)ping()},{passive:true})});
+document.getElementById('idlestay').onclick=ping;
+setInterval(function(){var left=idle-(Date.now()-last);if(left<=0){location.href='{% url "portal:login" %}?expired=1'}else if(left<=warn){box.style.display='block'}},5000)})();</script>{% endif %}
 </body>
 </html>

@@ -14,6 +14,11 @@ def _record_login(sender, request, user, **kwargs):
     if request is None:
         return
     try:
+        import time
+        request.session["login_at"] = int(time.time())
+    except Exception:
+        pass
+    try:
         from .models import AuditLog
         agent = request.META.get("HTTP_USER_AGENT", "")[:200]
         dev = hashlib.sha256(agent.encode()).hexdigest()[:12]

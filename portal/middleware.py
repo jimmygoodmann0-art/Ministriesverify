@@ -1,6 +1,8 @@
+import time
 from urllib.parse import quote
 
 from django.conf import settings
+from django.contrib.auth import logout
 from django.shortcuts import redirect
 from django.urls import reverse
 
@@ -31,4 +33,23 @@ class TwoFactorMiddleware:
                 return redirect(f"{reverse('portal:twofa_verify')}?next={quote(path)}")
             if required_for(user):
                 return redirect(reverse("portal:twofa_setup"))
+        return self.get_response(request)
+
+
+class SessionLimitMiddleware:
+    """Absolute limit: a signed-in session ends SESSION_MAX_HOURS after sign-in, however busy the person is.
+    (The idle limit is SESSION_COOKIE_AGE, renewed on every request.)"""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated:
+            started = request.session.get("login_at")
+            if started is None:
+                request.session["login_at"] = int(time.time())
+            elif time.time() - started > settings.SESSION_MAX_HOURS * 3600:
+                logout(request)
+                return redirect(f"{reverse('portal:login')}?expired=1")
         return self.get_response(request)

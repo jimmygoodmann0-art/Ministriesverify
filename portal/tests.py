@@ -95,3 +95,20 @@ class StaffPageTests(TestCase):
         self.client.force_login(org_admin)
         self.client.post("/portal/staff/", {"action": "create", "username": "reg2", "ministry": garowe.pk, "role": "admin"})
         self.assertFalse(User.objects.filter(username="reg2").exists())
+
+
+class SessionLimitTests(TestCase):
+    def test_session_ends_after_maximum_time(self):
+        import time
+        from django.test import override_settings
+        ministry = Ministry.objects.create(name="M", slug="m")
+        user = User.objects.create_user("s", password="x")
+        Membership.objects.create(user=user, ministry=ministry, role="issuer")
+        self.client.force_login(user)
+        self.assertEqual(self.client.get("/portal/").status_code, 200)
+        session = self.client.session
+        session["login_at"] = int(time.time()) - 13 * 3600
+        session.save()
+        r = self.client.get("/portal/")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("expired=1", r["Location"])

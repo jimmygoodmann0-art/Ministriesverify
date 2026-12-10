@@ -48,7 +48,8 @@ def section_context(request):
         from .branding import brand_for
         brand = brand_for(slugs_user, sec) if (slugs_user := _user_slugs(user)) else None
     return {"section": sec, "section_label": LABELS[sec], "sections": [(c, LABELS[c]) for c in CHOICES],
-            "show_sections": show, "brand": brand}
+            "show_sections": show, "brand": brand,
+            "idle_minutes": getattr(__import__("django.conf", fromlist=["settings"]).settings, "SESSION_IDLE_MINUTES", 30)}
 
 
 def _user_slugs(user):

@@ -9,6 +9,7 @@
   </section>
   <section class="auth"><div>
     <h1>Staff sign in</h1>
+    {% if request.GET.expired %}<div class="msg warning">You were signed out for security. Please sign in again.</div>{% endif %}
     <p class="mute">Use your ministry account.</p>
     <form method="post">{% csrf_token %}
       {{ form.non_field_errors }}
