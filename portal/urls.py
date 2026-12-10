@@ -1,4 +1,5 @@
 from django.contrib.auth.views import LogoutView
+from django.contrib.auth import views as auth_views
 from django.urls import path
 from . import views
 
@@ -29,6 +30,10 @@ urlpatterns = [
     path("alerts/", views.alerts, name="alerts"),
     path("alerts/cron/", views.alerts_cron, name="alerts_cron"),
     path("translations/", views.translations, name="translations"),
+    path("staff/", views.staff, name="staff"),
+    path("account/password/", auth_views.PasswordChangeView.as_view(
+        template_name="portal/password_change.html", success_url="/portal/")
+        , name="password_change"),
     path("guide/", views.guide, name="guide"),
     path("security/", views.security, name="security"),
     path("security/audit.csv", views.audit_export, name="audit_export"),

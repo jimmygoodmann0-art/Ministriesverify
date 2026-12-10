@@ -79,3 +79,19 @@ class BrandingTests(TestCase):
         both = {"garowe-local-government", "ministry-of-endowments"}
         self.assertIsNone(brand_for(both, "all"))
         self.assertEqual(brand_for(both, "ministries")["key"], "ministries")
+
+
+class StaffPageTests(TestCase):
+    def test_super_admin_creates_staff_and_org_admin_cannot_make_admins(self):
+        garowe = Ministry.objects.create(name="Garowe Local Government", slug="garowe-local-government")
+        boss = User.objects.create_superuser("boss", password="x")
+        self.client.force_login(boss)
+        r = self.client.post("/portal/staff/", {"action": "create", "username": "reg1", "ministry": garowe.pk,
+                                                "role": "issuer", "first_name": "Reg", "last_name": "One"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(Membership.objects.filter(user__username="reg1", ministry=garowe, role="issuer").exists())
+        org_admin = User.objects.create_user("orgadmin", password="x")
+        Membership.objects.create(user=org_admin, ministry=garowe, role="admin")
+        self.client.force_login(org_admin)
+        self.client.post("/portal/staff/", {"action": "create", "username": "reg2", "ministry": garowe.pk, "role": "admin"})
+        self.assertFalse(User.objects.filter(username="reg2").exists())

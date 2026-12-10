@@ -1,0 +1,37 @@
+{% extends "portal/base.html" %}
+{% block title %}Staff{% endblock %}
+{% block content %}
+<h1>Staff</h1>
+{% if new_password %}
+<div class="card" style="border-left:5px solid #15803D"><h2>Password for {{ shown_user.username }}</h2>
+  <p>Give this to the person now. It is shown only once. Ask them to sign in and choose their own under <b>Change password</b>.</p>
+  <code class="link" style="font-size:18px">{{ new_password }}</code></div>
+{% endif %}
+<div class="card"><h2>Add a staff member</h2>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="create">
+  <div class="row">
+    <input type="text" name="first_name" placeholder="First name" style="width:auto" maxlength="60">
+    <input type="text" name="last_name" placeholder="Last name" style="width:auto" maxlength="60">
+    <input type="text" name="username" placeholder="Username" style="width:auto" required maxlength="30" autocapitalize="none">
+    <input type="text" name="email" placeholder="E-mail (optional)" style="width:auto">
+    <select name="ministry" style="width:auto" required>{% for m in ministries %}<option value="{{ m.pk }}">{{ m.name }}</option>{% endfor %}</select>
+    <select name="role" style="width:auto">{% for k, v in roles %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <button class="btn">Create</button></div></form>
+  <p class="mute">Issuer: enters documents. Approver: checks and approves (a different person from the issuer). Admin: manages staff and design for the organisation.</p>
+</div>
+<div class="card"><div class="scroll"><table>
+  <tr><th>Name</th><th>Roles</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+  {% for r in rows %}<tr>
+    <td>{{ r.u.get_full_name|default:r.u.username }}<br><span class="mute">{{ r.u.username }}</span></td>
+    <td>{% for m in r.roles %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="remove_role"><input type="hidden" name="user" value="{{ r.u.pk }}"><input type="hidden" name="membership" value="{{ m.pk }}"><span class="badge">{{ m.ministry.name }}: {{ m.get_role_display }}</span> <button class="btn alt small" title="Remove this role" onclick="return confirm('Remove this role?')">&times;</button></form><br>{% endfor %}
+      <form method="post" class="row" style="margin-top:4px">{% csrf_token %}<input type="hidden" name="action" value="add_role"><input type="hidden" name="user" value="{{ r.u.pk }}">
+        <select name="ministry" style="width:auto">{% for m in ministries %}<option value="{{ m.pk }}">{{ m.name }}</option>{% endfor %}</select>
+        <select name="role" style="width:auto">{% for k, v in roles %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn alt small">Add role</button></form></td>
+    <td>{% if r.u.is_active %}<span class="badge VALID">Active</span>{% else %}<span class="badge REVOKED">Switched off</span>{% endif %}</td>
+    <td>{{ r.u.last_login|date:"j M Y H:i"|default:"never" }}</td>
+    <td class="row">
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset"><input type="hidden" name="user" value="{{ r.u.pk }}"><button class="btn alt small" onclick="return confirm('Make a new password for this person?')">New password</button></form>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="user" value="{{ r.u.pk }}"><button class="btn alt small">{% if r.u.is_active %}Switch off{% else %}Switch on{% endif %}</button></form></td>
+  </tr>{% empty %}<tr><td colspan="5">No staff yet.</td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

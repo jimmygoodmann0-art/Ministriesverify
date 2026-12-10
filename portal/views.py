@@ -1319,3 +1319,100 @@ def translations(request):
             w.writerow([r["en"], r["so"]])
         return resp
     return render(request, "portal/translations.html", {"rows": rows[:400], "total": len(rows), "q": request.GET.get("q", "")})
+
+
+# ---------------------------------------------------------------- staff accounts (replaces the raw admin screens)
+ROLE_NAMES = {"issuer": "Issuer", "approver": "Approver", "admin": "Admin"}
+
+
+def _manageable_users(actor):
+    """Staff the actor may manage: super admins manage everyone except other super admins; an organisation
+    admin manages people who work only in organisations that admin runs."""
+    from django.contrib.auth import get_user_model
+    from ministries.models import Membership
+    from .access import all_ministry_ids
+    scope = ministry_ids(actor, "admin")
+    users = (get_user_model().objects.filter(memberships__ministry_id__in=scope, is_superuser=False)
+             .distinct().order_by("username"))
+    if actor.is_superuser:
+        return users, scope
+    allowed = set(all_ministry_ids(actor, "admin"))
+    ok = [u.pk for u in users if {m.ministry_id for m in u.memberships.all()} <= allowed]
+    return users.filter(pk__in=ok), scope
+
+
+@staff_required
+def staff(request):
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.password_validation import validate_password
+    from ministries.models import Membership
+    import secrets
+
+    actor = request.user
+    if not _is_admin_somewhere(actor):
+        raise PermissionDenied
+    users, scope = _manageable_users(actor)
+    ministries = Ministry.objects.filter(pk__in=scope, is_active=True).order_by("name")
+    User = get_user_model()
+    new_password = None
+    shown_user = None
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "create":
+                username = request.POST.get("username", "").strip().lower()
+                ministry = get_object_or_404(ministries, pk=request.POST.get("ministry"))
+                role = request.POST.get("role")
+                if role not in ROLE_NAMES or (role == "admin" and not actor.is_superuser):
+                    raise ValueError("Choose a role you are allowed to give.")
+                if not re.fullmatch(r"[a-z0-9._-]{3,30}", username):
+                    raise ValueError("Username: 3 to 30 letters, numbers, dot, dash or underscore.")
+                if User.objects.filter(username=username).exists():
+                    raise ValueError("That username is already taken.")
+                new_password = secrets.token_urlsafe(9)
+                user = User.objects.create_user(username, request.POST.get("email", "").strip(), new_password,
+                                                first_name=request.POST.get("first_name", "").strip()[:60],
+                                                last_name=request.POST.get("last_name", "").strip()[:60])
+                Membership.objects.create(user=user, ministry=ministry, role=role)
+                _audit(request, "staff_created", detail=f"{username} {role} @ {ministry.name}")
+                shown_user = user
+            else:
+                user = get_object_or_404(users, pk=request.POST.get("user"))
+                if action == "reset":
+                    new_password = secrets.token_urlsafe(9)
+                    user.set_password(new_password)
+                    user.save(update_fields=["password"])
+                    _audit(request, "staff_password_reset", detail=user.username)
+                    shown_user = user
+                elif action == "toggle":
+                    if user.pk == actor.pk:
+                        raise ValueError("You cannot switch off your own account.")
+                    user.is_active = not user.is_active
+                    user.save(update_fields=["is_active"])
+                    _audit(request, "staff_active" if user.is_active else "staff_disabled", detail=user.username)
+                    messages.success(request, f"{user.username} is now {'active' if user.is_active else 'switched off'}.")
+                elif action == "add_role":
+                    ministry = get_object_or_404(ministries, pk=request.POST.get("ministry"))
+                    role = request.POST.get("role")
+                    if role not in ROLE_NAMES or (role == "admin" and not actor.is_superuser):
+                        raise ValueError("Choose a role you are allowed to give.")
+                    Membership.objects.get_or_create(user=user, ministry=ministry, role=role)
+                    _audit(request, "staff_role_added", detail=f"{user.username} {role} @ {ministry.name}")
+                    messages.success(request, "Role added.")
+                elif action == "remove_role":
+                    m = get_object_or_404(Membership, pk=request.POST.get("membership"), user=user, ministry_id__in=scope)
+                    _audit(request, "staff_role_removed", detail=f"{user.username} {m.role} @ {m.ministry.name}")
+                    m.delete()
+                    messages.success(request, "Role removed.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        if new_password is None:
+            return redirect("portal:staff")
+        users, scope = _manageable_users(actor)
+    rows = []
+    for u in users.prefetch_related("memberships__ministry"):
+        rows.append({"u": u, "roles": [m for m in u.memberships.all() if m.ministry_id in scope]})
+    return render(request, "portal/staff.html", {
+        "rows": rows, "ministries": ministries, "roles": [(k, v) for k, v in ROLE_NAMES.items()
+                                                        if k != "admin" or actor.is_superuser],
+        "new_password": new_password, "shown_user": shown_user})
