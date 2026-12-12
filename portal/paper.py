@@ -5,6 +5,7 @@ Register rows are audit-log rows (append-only, dated, backed up with the databas
   action "paper_lost"           detail "FIRST|LAST|note|ministry id"   (ministry id empty = every organisation)
   action "paper_lost_cleared"   detail "<id of the paper_lost row>"    (the sheets were found)
   action "paper_stock"          detail "FIRST|LAST|ministry id|note"   (a batch of sheets received)
+  action "paper_prefix"         detail "<ministry id>|PREFIX"          (the serial letters this organisation's paper starts with; latest row wins)
   action "paper_stock_removed"  detail "<id of the paper_stock row>"   (entered by mistake)
 """
 import re
@@ -179,6 +180,9 @@ def record_print(doc, serial, user):
     if lost_entry_for(serial, doc.ministry_id):
         return (f"Serial {serial} is on the lost or stolen register. Do not use this sheet; "
                 "tell the registrar or an admin at once.")
+    prefix = org_prefixes().get(doc.ministry_id, "")
+    if prefix and not serial.startswith(prefix):
+        return f"Serial {serial} does not start with {prefix}, the paper prefix of {doc.ministry.name}. Check the sheet."
     if in_stock(serial, doc.ministry_id) is False:
         return f"Serial {serial} is not in a batch recorded for {doc.ministry.name}. Check the number on the sheet."
     if Document.objects.filter(ministry=doc.ministry, data__paper_serial=serial).exclude(pk=doc.pk).exists():
@@ -187,3 +191,27 @@ def record_print(doc, serial, user):
                 "printed_by": user.get_username()}
     doc.save(update_fields=["data"])
     return None
+
+
+def org_prefixes(force=False):
+    """{ministry id: serial prefix} from the latest "paper_prefix" row of each organisation."""
+    if not force and time.time() - _cache.get("pre_at", 0.0) < 30:
+        return _cache["pre"]
+    out = {}
+    for detail in AuditLog.objects.filter(action="paper_prefix").order_by("at", "pk").values_list("detail", flat=True):
+        mid, _, pre = detail.partition("|")
+        if mid.isdigit():
+            out[int(mid)] = pre
+    _cache["pre_at"], _cache["pre"] = time.time(), out
+    return out
+
+
+def set_org_prefix(user, ministry_id, prefix, ip=None):
+    """Record the serial prefix of an organisation's security paper (empty = no rule). Raises ValueError if invalid."""
+    prefix = clean_serial(prefix)
+    if prefix and not re.fullmatch(r"[A-Z0-9-]{1,20}", prefix):
+        raise ValueError("Paper prefix: letters, numbers and dashes only, up to 20 characters.")
+    if org_prefixes(force=True).get(ministry_id, "") == prefix:
+        return
+    AuditLog.objects.create(user=user, action="paper_prefix", detail=f"{ministry_id}|{prefix}", ip=ip)
+    org_prefixes(force=True)
