@@ -9,7 +9,7 @@
     {% if s.batches %}<div class="scroll"><table><tr><th>Batch</th><th>Sheets</th><th>Printed</th><th>Lost, unused</th><th>Left</th><th>Received</th><th></th></tr>
       {% for b in s.batches %}<tr><td><code>{{ b.first }} to {{ b.last }}</code>{% if b.note %}<br><span class="mute">{{ b.note }}</span>{% endif %}</td>
         <td>{{ b.total }}</td><td>{{ b.printed }}</td><td>{{ b.lost_unused }}</td><td><strong>{{ b.left }}</strong></td><td>{{ b.at|date:"j M Y" }}</td>
-        <td><form method="post">{% csrf_token %}<input type="hidden" name="action" value="unstock"><input type="hidden" name="batch" value="{{ b.id }}"><button class="btn alt small" onclick="return confirm('Remove this batch? Use only if it was entered by mistake.')">Remove</button></form></td></tr>{% endfor %}
+        <td><form method="post">{% csrf_token %}<input type="hidden" name="action" value="unstock"><input type="hidden" name="batch" value="{{ b.id }}"><button class="btn alt small" data-confirm="Remove this batch? Use only if it was entered by mistake." data-about="{{ b.first }} - {{ b.last }}">Remove</button></form></td></tr>{% endfor %}
     </table></div>{% else %}<p class="mute">No batch recorded yet, so any serial is accepted for this office.</p>{% endif %}
   {% endfor %}
   <form method="post" style="margin-top:14px">{% csrf_token %}<input type="hidden" name="action" value="stock"><div class="row">
@@ -35,7 +35,7 @@
     <table>{% for d in e.docs %}<tr><td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td><td>{{ d.doc_type.name }}</td><td><code>{{ d.data.paper_serial }}</code></td></tr>{% endfor %}</table>
   {% else %}<p class="mute">No issued certificate uses these sheets.</p>{% endif %}
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="clear"><input type="hidden" name="entry" value="{{ e.id }}">
-    <button class="btn alt small" onclick="return confirm('Mark these sheets as found? Certificates on them stop being flagged.')">Sheets found</button></form>
+    <button class="btn alt small" data-confirm="Mark these sheets as found? Certificates on them stop being flagged." data-about="{{ e.first }}{% if e.last != e.first %} - {{ e.last }}{% endif %}">Sheets found</button></form>
 </div>
 {% empty %}<div class="card mute">No sheets reported missing.</div>{% endfor %}
 {% endblock %}

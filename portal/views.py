@@ -23,6 +23,7 @@ from django.db import transaction
 from django.conf import settings
 from django.db import connection
 from django.db.models import Count, Sum
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models.functions import TruncDate, TruncMonth
 from urllib.parse import quote
@@ -982,11 +983,12 @@ def design_edit(request, type_id):
         messages.success(request, "Design saved. It applies to documents issued from now on; "
                                   "already issued PDFs do not change.")
         if request.POST.get("action") == "preview":
-            return redirect("portal:design_preview", type_id=dt.pk)
+            return redirect("portal:design_edit", type_id=dt.pk)  # shows the new preview beside the form
         return redirect("portal:design_list")
     return render(request, "portal/design_form.html", {"form": form, "doc_type": dt})
 
 
+@xframe_options_sameorigin
 @staff_required
 def design_preview(request, type_id):
     dt = get_object_or_404(_admin_types(request.user), pk=type_id)

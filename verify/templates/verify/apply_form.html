@@ -1,16 +1,65 @@
 {% extends "verify/base.html" %}
 {% block content %}
+<style>
+fieldset{border:0;padding:0;margin:0;min-width:0}legend{font-weight:700;font-size:1.05rem;padding:0;margin-top:14px}
+.bar{display:flex;gap:6px;margin:14px 0 6px}.bar i{flex:1;height:5px;border-radius:3px;background:var(--line)}.bar i.done{background:var(--ok-line)}.bar i.now{background:var(--accent)}
+.nav{display:flex;gap:10px}.nav button{flex:1}.nav .back{background:var(--card);color:var(--accent);border-color:var(--field)}
+#review{margin:0}#review dd{overflow-wrap:anywhere;font-weight:600}
+[hidden]{display:none!important}
+</style>
 <div class="card"><div class="body">
-  <h1 style="font-size:1.3rem;margin-top:0">{{ doc_type.name }}</h1>
+  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" and doc_type.layout_config.title_so %}{{ doc_type.layout_config.title_so }}{% else %}{{ doc_type.name }}{% endif %}</h1>
   <p class="note" style="text-align:left;margin-top:0">{{ doc_type.ministry.name }}</p>
-  <form method="post">{% csrf_token %}
+  <div id="progress" hidden><div class="bar" aria-hidden="true"></div><p class="note" style="text-align:left;margin:0" id="where" aria-live="polite"></p></div>
+  <form method="post" id="apply">{% csrf_token %}
     {{ form.non_field_errors }}
-    {% for f in form %}
-      {% if f.name == "website" %}<div style="position:absolute;left:-9999px" aria-hidden="true"><label>{{ f.label }}</label>{{ f }}</div>
-      {% else %}<label for="{{ f.id_for_label }}" style="display:block;margin-top:12px;font-size:.85rem">{{ f.label }}{% if not f.field.required %} ({% if lang == "so" %}ikhtiyaari{% else %}optional{% endif %}){% endif %}</label>{{ f }}{{ f.errors }}{% endif %}
-    {% endfor %}
-    <button>{% if lang == "so" %}Dir codsiga{% else %}Send application{% endif %}</button>
+    <div style="position:absolute;left:-9999px" aria-hidden="true"><label>{{ form.website.label }}</label>{{ form.website }}</div>
+    {% for step in steps %}<fieldset class="step"><legend tabindex="-1">{% if step.kind == "contact" %}{% if lang == "so" %}Sida laguula soo xiriiro{% else %}How to reach you{% endif %}{% elif step.kind == "more" %}{% if lang == "so" %}Faahfaahin dheeraad ah{% else %}More details{% endif %}{% else %}{% if lang == "so" %}Faahfaahinta{% else %}Details{% endif %}{% endif %}</legend>
+      {% for f in step.fields %}<label for="{{ f.id_for_label }}" style="display:block;margin-top:12px;font-size:.9rem">{{ f.label }}{% if not f.field.required %} ({% if lang == "so" %}ikhtiyaari{% else %}optional{% endif %}){% endif %}</label>{{ f }}{{ f.errors }}
+      {% endfor %}</fieldset>{% endfor %}
+    <fieldset class="step" id="last" hidden><legend tabindex="-1">{% if lang == "so" %}Hubi oo dir{% else %}Check and send{% endif %}</legend><dl id="review"></dl></fieldset>
+    <div class="nav"><button type="button" class="back" id="back" hidden>{% if lang == "so" %}Dib u noqo{% else %}Back{% endif %}</button>
+      <button type="button" id="next" hidden>{% if lang == "so" %}Sii wad{% else %}Continue{% endif %}</button>
+      <button id="send">{% if lang == "so" %}Dir codsiga{% else %}Send application{% endif %}</button></div>
   </form>
   <p class="note">{% if lang == "so" %}Dirista foomkan ma aha dukumeenti la bixiyay. Xafiisku wuu hubin doonaa.{% else %}Sending this form does not issue a document. The office will check it first.{% endif %}</p>
 </div></div>
+<script>
+/* Shows the form one step at a time. Without JavaScript the whole form is one ordinary page. */
+(function(){
+  var so='{{ lang }}'==='so',form=document.getElementById('apply'),steps=[].slice.call(form.querySelectorAll('.step')),
+      $=function(i){return document.getElementById(i)},bar=document.querySelector('.bar'),at=0;
+  if(!form.checkValidity)return;
+  form.noValidate=true;$('progress').hidden=false;
+  steps.forEach(function(){bar.appendChild(document.createElement('i'))});
+  function inputs(s){return [].slice.call(s.querySelectorAll('input,select,textarea'))}
+  function review(){
+    var dl=$('review');dl.textContent='';
+    steps.slice(0,-1).forEach(function(s){inputs(s).forEach(function(i){
+      var l=s.querySelector('label[for="'+i.id+'"]'),dt=document.createElement('dt'),dd=document.createElement('dd');
+      dt.textContent=l?l.textContent:i.name;
+      dd.textContent=i.type==='date'&&i.value?i.value.split('-').reverse().join('/'):(i.value.trim()||'-');
+      dl.appendChild(dt);dl.appendChild(dd)})});
+  }
+  function show(n,focus){
+    at=n;var last=n===steps.length-1;if(last)review();
+    steps.forEach(function(s,i){s.hidden=i!==n});
+    [].forEach.call(bar.children,function(b,i){b.className=i<n?'done':i===n?'now':''});
+    $('where').textContent=(so?'Tallaabada ':'Step ')+(n+1)+(so?' ee ':' of ')+steps.length;
+    $('back').hidden=n===0;$('next').hidden=last;$('send').hidden=!last;
+    if(focus){steps[n].querySelector('legend').focus({preventScroll:true});$('progress').scrollIntoView({block:'center'})}
+  }
+  function ok(){return inputs(steps[at]).every(function(i){return i.reportValidity()})}
+  $('next').onclick=function(){if(ok())show(at+1,true)};
+  $('back').onclick=function(){show(at-1,true)};
+  form.addEventListener('submit',function(e){
+    if(at<steps.length-1){e.preventDefault();if(ok())show(at+1,true);return}
+    if($('send').disabled){e.preventDefault();return}
+    $('send').disabled=true;
+  });
+  window.addEventListener('pageshow',function(){$('send').disabled=false});
+  var bad=steps.findIndex(function(s){return s.querySelector('.errorlist')});
+  show(bad<0?0:bad,bad>=0);
+})();
+</script>
 {% endblock %}

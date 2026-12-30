@@ -15,7 +15,7 @@
 <div class="card"><h2>Roles</h2>
   {% for m in memberships %}<form method="post" class="row" style="padding:8px 0;border-bottom:1px solid var(--row)">{% csrf_token %}<input type="hidden" name="action" value="remove_role"><input type="hidden" name="membership" value="{{ m.pk }}">
     <span style="flex:1;min-width:180px"><b>{{ m.get_role_display }}</b> <span class="mute">{{ m.ministry.name }}</span></span>
-    <button class="btn alt small" onclick="return confirm('Remove this role? {% if memberships|length == 1 %}It is their last one, so they will no longer be able to use the portal or appear in this list.{% endif %}')">Remove</button></form>
+    <button class="btn alt small" data-confirm="{% if memberships|length == 1 %}Remove this role? It is their last one, so they will no longer be able to use the portal or appear in this list.{% else %}Remove this role?{% endif %}" data-about="{{ person.get_full_name|default:person.username }}: {{ m.get_role_display }}, {{ m.ministry.name }}">Remove</button></form>
   {% endfor %}
   <form method="post" class="row" style="margin-top:14px">{% csrf_token %}<input type="hidden" name="action" value="add_role">
     <select name="ministry" aria-label="Organisation" style="width:auto;max-width:100%">{% for m in ministries %}<option value="{{ m.pk }}">{{ m.name }}</option>{% endfor %}</select>
@@ -23,8 +23,8 @@
     <button class="btn alt">Add role</button></form>
 </div>
 <div class="card"><h2>Sign-in</h2><div class="row">
-  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset"><button class="btn alt" onclick="return confirm('Make a new password for this person? The old one stops working.')">New password</button></form>
-  {% if mfa %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset_2fa"><button class="btn alt" onclick="return confirm('Reset two-factor login? They must set it up again.')">Reset two-factor login</button></form>{% endif %}
-  {% if not is_self %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><button class="btn {% if person.is_active %}danger{% else %}alt{% endif %}" {% if person.is_active %}onclick="return confirm('Switch off this account? The person can no longer sign in.')"{% endif %}>{% if person.is_active %}Switch off account{% else %}Switch on account{% endif %}</button></form>{% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset"><button class="btn alt" data-confirm="Make a new password for this person? The old one stops working." data-about="{{ person.get_full_name|default:person.username }} ({{ person.username }})">New password</button></form>
+  {% if mfa %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="reset_2fa"><button class="btn alt" data-confirm="Reset two-factor login? They must set it up again." data-about="{{ person.get_full_name|default:person.username }} ({{ person.username }})">Reset two-factor login</button></form>{% endif %}
+  {% if not is_self %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><button class="btn {% if person.is_active %}danger{% else %}alt{% endif %}" {% if person.is_active %}data-confirm="Switch off this account? The person can no longer sign in." data-about="{{ person.get_full_name|default:person.username }} ({{ person.username }})"{% endif %}>{% if person.is_active %}Switch off account{% else %}Switch on account{% endif %}</button></form>{% endif %}
 </div>{% if not mfa %}<p class="mute">Two-factor login is not set up on this account.</p>{% endif %}</div>
 {% endblock %}

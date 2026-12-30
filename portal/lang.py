@@ -93,8 +93,14 @@ SO.update({  # menu groups, work list, search and edit pages (to be checked by a
 })
 SO["Serial number printed on the paper"] = "Lambarka lagu daabacay warqadda"
 
+from .lang_more import MORE, PATTERNS  # noqa: E402
+
+for _en, _so in MORE.items():
+    SO.setdefault(_en, _so)
+_PATTERNS = [(re.compile(p), so) for p, so in PATTERNS]
+
 _TEXT = re.compile(r">([^<>]+)<")
-_ATTR = re.compile(r'\b(title|placeholder|aria-label)="([^"]+)"')
+_ATTR = re.compile(r'\b(title|placeholder|aria-label|data-confirm)="([^"]+)"')
 _OPTIONAL = " (optional)"
 
 
@@ -132,12 +138,17 @@ def save_override(user, english, somali):
 
 def _swap(core):
     ov = overrides()
+    core = core.replace("&#x27;", "'")  # Django writes apostrophes in labels and messages this way
     if core in ov:
         return ov[core]
     if core in SO:
         return SO[core]
     if core.endswith(_OPTIONAL) and core[:-len(_OPTIONAL)] in SO:
         return SO[core[:-len(_OPTIONAL)]] + " (ikhtiyaari)"
+    for pattern, so in _PATTERNS:
+        m = pattern.fullmatch(core)
+        if m:
+            return m.expand(so)
     return None
 
 

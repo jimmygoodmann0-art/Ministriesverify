@@ -106,6 +106,12 @@ a.stat{display:flex;color:inherit;font-weight:400;text-decoration:none}a.stat:ho
 .btn.alt{border-color:color-mix(in srgb,var(--field) 45%,transparent)}p a.btn,.msg a.btn{text-decoration:none}
 .utility .site{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.utility svg,.utility .themes{flex:none}
 @media(max-width:620px){.bulk .more{position:static}.bulk .more>div{left:0;right:0}.wide{display:none}.utility{padding:6px 12px}}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px;width:min(460px,calc(100vw - 32px));box-shadow:0 24px 60px #0006}dialog::backdrop{background:#0B1526aa}
+#askq{margin:0;font-weight:600;font-size:16px}#askabout{margin-top:14px;padding:10px 14px;background:var(--raised);border-left:4px solid var(--gold);border-radius:6px;font-size:14px}#askabout[hidden]{display:none}
+.ticks{display:grid;gap:4px;margin:0;padding:0;list-style:none}.ticks li{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--raised)}
+.ticks label{margin:0;font-weight:400;flex:1;display:flex;gap:8px;align-items:center}.ticks button{padding:2px 9px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.design{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.design iframe{width:100%;height:calc(100vh - 130px);border:1px solid var(--line);border-radius:8px;position:sticky;top:52px;background:#fff}
+@media(max-width:1099px){.design{grid-template-columns:minmax(0,1fr)}.design iframe{display:none}}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 16px}
 input[type=email],input[type=tel],input[type=file]{width:100%;padding:9px;border:1px solid var(--field);border-radius:6px;font:inherit}
 input[type=color]{width:72px;height:40px;padding:3px;border:1px solid var(--field)}
@@ -137,6 +143,31 @@ input[type=color]{width:72px;height:40px;padding:3px;border:1px solid var(--fiel
   {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
+<dialog id="ask" aria-labelledby="askq"><p id="askq"></p><div id="askabout"></div>
+<div class="row" style="justify-content:flex-end;margin-top:18px"><button type="button" class="btn alt" id="askno">Go back</button><button type="button" class="btn" id="askyes">Continue</button></div></dialog>
+<script>(function(){ /* any submit button with data-confirm asks first, naming who or what it is about */
+var d=document.getElementById('ask'),yes=document.getElementById('askyes'),about=document.getElementById('askabout'),btn=null;
+if(!d.showModal)return;
+function line(t){var p=document.createElement('div');p.textContent=t;about.appendChild(p)}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-confirm]');if(!b)return;
+  if(b===btn&&b.dataset.agreed){delete b.dataset.agreed;return}
+  e.preventDefault();
+  if(b.form&&!b.form.reportValidity())return;
+  btn=b;about.textContent='';
+  document.getElementById('askq').textContent=b.dataset.confirm;
+  if(b.dataset.about)line(b.dataset.about);
+  else if(b.form){var c=[].slice.call(b.form.querySelectorAll('input[data-name]:checked'));
+    c.slice(0,5).forEach(function(i){line(i.dataset.name)});if(c.length>5)line('+ '+(c.length-5))}
+  about.hidden=!about.childNodes.length;
+  yes.textContent=b.textContent.trim().length>1?b.textContent.trim():yes.textContent;
+  yes.className='btn'+(b.classList.contains('danger')?' danger':'');
+  d.showModal();
+});
+document.getElementById('askno').onclick=function(){d.close()};
+yes.onclick=function(){d.close();btn.dataset.agreed='1';btn.click()};
+d.addEventListener('click',function(e){if(e.target===d)d.close()});
+})();</script>
 <script>document.addEventListener('click',function(e){document.querySelectorAll('details.more[open]').forEach(function(d){if(!d.contains(e.target))d.open=false})});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('details.more[open]').forEach(function(d){d.open=false;d.firstElementChild.focus()})});</script>
 {% if user.is_authenticated and not locked %}<div id="idlebox" style="display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;background:#12306b;color:#fff;padding:12px 18px;border-radius:8px;box-shadow:0 8px 30px #0006;font-size:14px">

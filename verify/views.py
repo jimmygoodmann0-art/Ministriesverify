@@ -310,6 +310,24 @@ def apply_home(request):
         "types": types, "local_types": local, "ministry_types": [t for t in types if t not in local]})
 
 
+def _apply_steps(form):
+    """The application form in short steps: up to four questions at a time, then the phone number."""
+    names = [n for n in form.fields if n not in ("website", "x_contact_phone")]
+    steps = [{"kind": "more" if i else "details", "fields": [form[n] for n in names[i:i + 4]]}
+             for i in range(0, len(names), 4)]
+    if "x_contact_phone" in form.fields:
+        steps.append({"kind": "contact", "fields": [form["x_contact_phone"]]})
+    return steps
+
+
+def _tracking_code(typed):
+    """Accepts the number however it was typed: small letters, spaces, or without APP-."""
+    compact = re.sub(r"[^A-Z0-9]", "", typed.upper())
+    if len(compact) == 11 and compact.startswith("APP"):
+        compact = compact[3:]
+    return f"APP-{compact}" if len(compact) == 8 else typed.strip().upper()
+
+
 @ratelimit(key="ip", rate="8/h", method="POST", block=True)
 def apply_form(request, type_id):
     from .forms import PublicApplyForm
@@ -325,12 +343,13 @@ def apply_form(request, type_id):
         AuditLog.objects.create(user=None, action="application", document=doc, detail=tracking,
                                 ip=request.META.get("REMOTE_ADDR") or None)
         return _page(request, "verify/apply_done.html", {"doc_type": dt, "tracking": tracking})
-    return _page(request, "verify/apply_form.html", {"form": form, "doc_type": dt})
+    return _page(request, "verify/apply_form.html", {"form": form, "doc_type": dt, "steps": _apply_steps(form)})
 
 
 @ratelimit(key="ip", rate="20/m", block=True)
 def track(request):
-    code = request.GET.get("code", "").strip().upper()
+    code = request.GET.get("code", "").strip()[:40]
+    code = _tracking_code(code) if code else ""
     ctx = {"code": code}
     if code:
         doc = (Document.objects.filter(data__tracking_no=code).select_related("ministry", "doc_type").first())
@@ -350,6 +369,7 @@ def track(request):
             else:
                 ctx["state"] = "preparing"
             ctx["doc"] = doc
+            ctx["progress"] = {"received": 1, "preparing": 2, "ready": 3}.get(ctx["state"])
     return _page(request, "verify/track.html", ctx)
 
 

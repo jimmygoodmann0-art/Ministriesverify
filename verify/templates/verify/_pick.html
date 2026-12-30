@@ -1,0 +1,1 @@
+<a class="pick" href="{% url 'apply_form' dt.pk %}"><span><b style="color:var(--ink);font-size:1rem">{% if lang == "so" and dt.layout_config.title_so %}{{ dt.layout_config.title_so }}{% else %}{{ dt.name }}{% endif %}</b>{{ dt.ministry.name }}</span></a>

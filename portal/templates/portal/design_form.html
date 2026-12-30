@@ -1,24 +1,43 @@
 {% extends "portal/base.html" %}
 {% block title %}Design: {{ doc_type.name }}{% endblock %}
 {% block content %}
-<h1>Design: {{ doc_type.name }}</h1>
-<p class="mute">{{ doc_type.ministry.name }} · {% if doc_type.layout == "card" %}ID card{% else %}A4 letter{% endif %}.
-   Changes apply to documents issued from now on. Already issued PDFs stay exactly as printed.</p>
+<p class="mute"><a href="{% url 'portal:design_list' %}">Design</a></p>
+<h1>{{ doc_type.name }}</h1>
+<p class="mute"><span>{{ doc_type.ministry.name }}</span> · <span>Changes apply to documents issued from now on. Already issued PDFs stay exactly as printed.</span></p>
+<div class="design">
 <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
   {{ form.non_field_errors }}
   {% for f in form %}
     {% if f.widget_type == "checkbox" %}
-      <p style="margin:14px 0 0">{{ f }} <label style="display:inline">{{ f.label }}</label>{{ f.errors }}</p>
+      <p style="margin:14px 0 0">{{ f }} <label for="{{ f.id_for_label }}" style="display:inline">{{ f.label }}</label>{% if f.help_text %}<br><span class="mute">{{ f.help_text }}</span>{% endif %}{{ f.errors }}</p>
+    {% elif f.widget_type == "checkboxselectmultiple" %}
+      <fieldset style="border:0;padding:0;margin:14px 0 0"><legend style="font-weight:600;font-size:14px;padding:0;margin-bottom:4px">{{ f.label }}</legend>
+      <ul class="ticks" {% if f.name == "front_fields" %}data-order{% endif %}>{% for c in f %}<li><label for="{{ c.id_for_label }}">{{ c.tag }} <span>{{ c.choice_label }}</span></label></li>{% endfor %}</ul></fieldset>
+      <span class="mute">{{ f.help_text }}</span>{{ f.errors }}
     {% else %}
-      <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-      {% if f.help_text %}<span class="mute">{{ f.help_text }}</span>{% endif %}{{ f.errors }}
+      <div {% if f.name == "accent_color" %}id="accentbox"{% endif %}><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+      {% if f.help_text %}<span class="mute">{{ f.help_text }}</span>{% endif %}{{ f.errors }}</div>
     {% endif %}
   {% endfor %}
   <p class="row" style="margin-top:18px">
     <button class="btn" name="action" value="save">Save</button>
-    <button class="btn alt" name="action" value="preview">Save and preview PDF</button>
-    <a class="btn alt" href="{% url 'portal:design_list' %}">Back</a>
+    <button class="btn alt" name="action" value="preview">Save and update preview</button>
+    <a class="btn alt" href="{% url 'portal:design_preview' doc_type.pk %}" target="_blank">Open preview</a>
   </p>
   <p class="mute">The preview shows sample data with a SAMPLE watermark. Its QR is not a real document.</p>
 </form>
+<iframe src="{% url 'portal:design_preview' doc_type.pk %}#toolbar=0&view=FitH" title="Preview" loading="lazy"></iframe>
+</div>
+<script>(function(){
+  var own=document.getElementById('id_org_color'),box=document.getElementById('accentbox');
+  function show(){box.hidden=own.checked}own.addEventListener('change',show);show();
+  document.querySelectorAll('.ticks[data-order]').forEach(function(ul){
+    [].forEach.call(ul.children,function(li){
+      [['\u2191','Move up',-1],['\u2193','Move down',1]].forEach(function(a){
+        var b=document.createElement('button');b.type='button';b.textContent=a[0];
+        b.setAttribute('aria-label',a[1]+': '+li.textContent.trim());
+        b.onclick=function(){var o=a[2]<0?li.previousElementSibling:li.nextElementSibling;if(!o)return;
+          a[2]<0?ul.insertBefore(li,o):ul.insertBefore(o,li);b.focus()};
+        li.appendChild(b)})})});
+})();</script>
 {% endblock %}

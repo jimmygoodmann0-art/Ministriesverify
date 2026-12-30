@@ -34,7 +34,7 @@
   <tr><th style="width:36px"><input type="checkbox" id="all" aria-label="Select all on this page" title="Select all on this page"></th><th>Holder</th><th>Type</th>{% if many_orgs %}<th class="wide">Organisation</th>{% endif %}<th>Status</th><th>Expires</th></tr>
   {% for d in page %}
   <tr>
-    <td><input type="checkbox" name="ids" value="{{ d.pk }}" aria-label="Select {{ d.holder_name }}"></td>
+    <td><input type="checkbox" name="ids" value="{{ d.pk }}" data-name="{{ d.holder_name }}, {{ d.doc_type.name }}" aria-label="Select {{ d.holder_name }}"></td>
     <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a>{% if d.data.registration_no %}<br><span class="mute">{{ d.data.registration_no }}</span>{% endif %}</td>
     <td>{{ d.doc_type.name }}</td>{% if many_orgs %}<td class="wide">{{ d.ministry.name }}</td>{% endif %}
     <td><span class="badge {{ d.effective_status }}">{{ d.status_label }}</span></td>
@@ -44,7 +44,7 @@
 </table></div>
 <div class="bulk row" id="bulk">
   <span id="picked" style="font-weight:600"><span id="count">0</span> <span>selected</span></span>
-  {% if can_approve %}<button class="btn" name="action" value="approve" onclick="return confirm('Approve and issue all selected drafts?')">Approve selected</button>{% endif %}
+  {% if can_approve %}<button class="btn" name="action" value="approve" data-confirm="Approve and issue all selected drafts?">Approve selected</button>{% endif %}
   <button class="btn alt" name="action" value="download">Download selected (zip)</button>
   <details class="more up"><summary class="btn alt">Print</summary><div>
     <button class="btn alt" name="action" value="print_a4">Print certificates (A4)</button>

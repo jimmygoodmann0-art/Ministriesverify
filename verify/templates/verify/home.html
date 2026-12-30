@@ -2,25 +2,37 @@
 {% load static %}
 {% block content %}
 <style>
-.landing{margin:-24px -16px;min-height:80vh;display:flex;flex-wrap:wrap;gap:40px;align-items:center;justify-content:center;padding:48px 20px;background:linear-gradient(100deg,rgba(11,21,38,.95),rgba(22,43,77,.7)),url('{% static 'verify/city.jpg' %}') center/cover}
-.intro{color:#fff;max-width:480px}.intro h1{font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;margin:0 0 16px;border-top:4px solid var(--gold);padding-top:20px}
+.landing{margin:-24px -16px 0;min-height:62vh;display:flex;flex-wrap:wrap;gap:40px;align-items:center;justify-content:center;padding:48px 20px;background:linear-gradient(100deg,rgba(11,21,38,.95),rgba(22,43,77,.7)),url('{% static 'verify/city.jpg' %}') center/cover}
+.intro{color:#fff;max-width:480px}.intro h1{font-size:clamp(1.9rem,4.5vw,3.2rem);line-height:1.1;margin:0 0 16px;border-top:4px solid var(--gold);padding-top:20px}
 .landing .card{width:100%;max-width:460px;margin:0}
+.landing label{display:block;font-weight:600;margin-bottom:6px}
+.or{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:.85rem;margin-top:14px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.services{max-width:960px;margin:32px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.services a{display:block;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:8px;padding:20px;text-decoration:none}
+.services a:hover{border-color:var(--accent)}.services b{display:block;font-size:1.1rem;margin-bottom:4px}.services span{color:var(--mute);font-size:.92rem}
+.minor{max-width:960px;margin:20px auto 0;display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:center}.minor .link{margin:8px 0}
+@media(max-width:620px){.landing{padding:28px 16px;gap:20px}.intro p{margin:0}}
 </style>
 <div class="landing">
 <div class="intro"><h1>{{ t.home_title }}</h1><p>{{ t.home_sub }}</p></div>
 <div class="card"><div class="body">
-  <form method="get" action="{% url 'find' %}">
-    <label for="code" style="font-size:.85rem;color:var(--mute)">{{ t.home_enter }}</label>
-    <input type="text" id="code" name="code" placeholder="{{ t.home_placeholder }}" autocomplete="off" required>
-    {% if bad_code %}<p class="err">{{ t.home_bad }}</p>{% endif %}
+  <a class="btn" href="{% url 'scanner' %}" style="margin-top:0">{{ t.open_scanner }}</a>
+  <div class="or">{% if lang == "so" %}ama{% else %}or{% endif %}</div>
+  <form method="get" action="{% url 'find' %}" style="margin-top:10px">
+    <label for="code">{% if lang == "so" %}Qor koodhka ku hoos daabacan QR-ka{% else %}Type the code printed under the QR{% endif %}</label>
+    <input type="text" id="code" name="code" placeholder="ABCD-EFGH-JKLM" autocomplete="off" autocapitalize="characters" required {% if bad_code %}aria-invalid="true" aria-describedby="badcode"{% endif %}>
+    {% if bad_code %}<p class="err" id="badcode">{{ t.home_bad }}</p>{% endif %}
     <button>{{ t.home_find }}</button>
   </form>
-  <a class="btn" href="{% url 'scanner' %}" style="margin-top:18px">{{ t.open_scanner }}</a>
   <a class="link" href="{% url 'check_file' %}">{{ t.home_file }}</a>
-  <a class="link" href="{% url 'apply_home' %}">{% if lang == "so" %}Codso dukumeenti online{% else %}Apply for a document online{% endif %}</a>
+</div></div>
+</div>
+<div class="services">
+  <a href="{% url 'apply_home' %}"><b>{% if lang == "so" %}Codso dukumeenti{% else %}Apply for a document{% endif %}</b><span>{% if lang == "so" %}Buuxi foomka online, kadib xafiiska kala soo bax.{% else %}Fill in the form online, then collect it at the office.{% endif %}</span></a>
+  <a href="{% url 'track' %}"><b>{% if lang == "so" %}La soco codsigaaga{% else %}Track your application{% endif %}</b><span>{% if lang == "so" %}Geli lambarkaaga si aad u aragto halka uu marayo.{% else %}Enter your tracking number to see how far it has got.{% endif %}</span></a>
+</div>
+<div class="minor">
   <a class="link" href="{% url 'report_status' %}">{% if lang == "so" %}Natiijada warbixinta{% else %}Report follow-up{% endif %}</a>
   <a class="link" href="{% url 'stats' %}">{% if lang == "so" %}Tirakoobka dadweynaha{% else %}Public statistics{% endif %}</a>
-  <a class="link" href="{% url 'track' %}">{% if lang == "so" %}Raadi codsigaaga{% else %}Track your application{% endif %}</a>
-</div></div>
 </div>
 {% endblock %}

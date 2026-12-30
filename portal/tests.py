@@ -393,3 +393,59 @@ class StaffWorkTests(TestCase):
         self.client.post(url, {**form, "serial_prefix": "GAR-"})
         self.org.refresh_from_db()
         self.assertEqual((self.org.name, self.org.slug), ("Garowe City", "garowe-local-government"))
+
+
+class DesignPageTests(TestCase):
+    def setUp(self):
+        self.org = Ministry.objects.create(name="M", slug="m", primary_color="#112233")
+        self.admin = User.objects.create_user("a", password="x")
+        Membership.objects.create(user=self.admin, ministry=self.org, role="admin")
+        self.fields = {k: "text" for k in ("id_number", "dob", "district", "sex", "blood", "phone")}
+        self.client.force_login(self.admin)
+
+    def make(self, layout, **config):
+        return DocumentType.objects.create(ministry=self.org, name=layout, layout=layout,
+                                           fields_schema=self.fields, layout_config=config)
+
+    def test_card_fields_keep_the_order_sent_and_colour_can_follow_the_organisation(self):
+        dt = self.make("card", front_fields="dob,id_number", accent_color="#445566")
+        url = f"/portal/design/{dt.pk}/"
+        form = self.client.get(url).context["form"]
+        self.assertEqual([k for k, _ in form.fields["front_fields"].choices][:2], ["dob", "id_number"])
+        self.client.post(url, {"front_fields": ["sex", "dob"], "org_color": "on", "accent_color": "#445566"})
+        dt.refresh_from_db()
+        self.assertEqual(dt.layout_config["front_fields"], "sex,dob")
+        self.assertNotIn("accent_color", dt.layout_config)
+        r = self.client.post(url, {"front_fields": list(self.fields), "accent_color": "#445566"})
+        self.assertContains(r, "room for five")
+        r = self.client.post(url, {"accent_color": "#abcdef", "action": "preview"})
+        self.assertRedirects(r, url)
+        dt.refresh_from_db()
+        self.assertEqual(dt.layout_config["accent_color"], "#abcdef")
+        self.assertNotIn("front_fields", dt.layout_config)
+
+    def test_certificate_hidden_fields_and_other_settings_are_kept(self):
+        dt = self.make("letter", style="certificate", rows=[["A", "dob"]], public_hide=["dob", "old_key"])
+        url = f"/portal/design/{dt.pk}/"
+        self.assertEqual(self.client.get(url).context["form"].fields["public_hide"].initial, ["dob", "old_key"])
+        self.client.post(url, {"public_hide": ["dob", "sex"], "org_color": "on"})
+        dt.refresh_from_db()
+        self.assertEqual(dt.layout_config["public_hide"], ["dob", "sex"])
+        self.assertEqual(dt.layout_config["rows"], [["A", "dob"]])
+        self.assertEqual(self.client.get(url + "preview/")["X-Frame-Options"], "SAMEORIGIN")
+        self.assertEqual(self.client.get(url)["X-Frame-Options"], "DENY")
+
+
+class SomaliCoverageTests(TestCase):
+    def test_questions_patterns_and_apostrophes_are_translated(self):
+        from pathlib import Path
+        import re
+        for f in (Path(__file__).parent / "templates" / "portal").glob("*.html"):
+            text = f.read_text(encoding="utf-8")
+            self.assertNotIn("return confirm", text)
+            for q in re.findall(r'data-confirm="([^"{]+)"', text):
+                self.assertIn(q, lang.SO, f.name)
+        self.assertIn("Bogga 2 ee 5", lang.to_somali("<span>Page 2 of 5</span>"))
+        self.assertIn(lang.SO["Use the organisation's own colour"],
+                      lang.to_somali("<b>Use the organisation&#x27;s own colour</b>"))
+        self.assertIn(lang.SO["Delete this draft?"], lang.to_somali('<b data-confirm="Delete this draft?">x</b>'))

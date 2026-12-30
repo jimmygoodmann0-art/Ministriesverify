@@ -73,23 +73,26 @@ import re  # noqa: E402
 
 class DesignForm(forms.Form):
     """Look of a document type's card or letter. Saved into DocumentType.layout_config."""
-    accent_color = forms.CharField(required=False, max_length=7, label="Accent colour (hex)",
-                                   help_text="Like #0b5d3b. Leave blank to use the ministry colour.")
+    org_color = forms.BooleanField(required=False, label="Use the organisation's own colour")
+    accent_color = forms.CharField(required=False, max_length=7, label="Accent colour",
+                                   widget=forms.TextInput(attrs={"type": "color"}))
     show_logo = forms.BooleanField(required=False, label="Show ministry logo")
     title_text = forms.CharField(required=False, max_length=60, label="Heading",
-                                 help_text="Blank = ministry name")
+                                 help_text="Leave empty for the ministry name.")
     subtitle_text = forms.CharField(required=False, max_length=50, label="Document title",
-                                    help_text="Blank = document type name")
+                                    help_text="Leave empty for the document type name.")
     footer_text = forms.CharField(required=False, max_length=140, label="Footer line",
-                                  help_text="Blank = standard verification notice")
+                                  help_text="Leave empty for the standard verification notice.")
     # ID card only
     card_style = forms.ChoiceField(required=False, label="Card style",
                                    choices=[("band", "Coloured header band"), ("line", "Thin line, white header")])
-    front_fields = forms.CharField(required=False, max_length=150, label="Fields on the front (comma separated keys)",
-                                   help_text="Order matters, e.g. id_number,dob. Blank = first four.")
+    front_fields = forms.MultipleChoiceField(
+        required=False, label="Fields on the front", widget=forms.CheckboxSelectMultiple,
+        help_text="Printed in this order; use the arrows to move one. The card has room for five. "
+                  "If none is ticked, the first four are printed.")
     show_dates = forms.BooleanField(required=False, label="Show issue and expiry dates")
     back_text = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}), max_length=300,
-                                label="Text on the back next to the QR", help_text="Blank = standard instructions")
+                                label="Text on the back next to the QR", help_text="Leave empty for the standard instructions.")
     # Letter only
     letter_subtitle = forms.CharField(required=False, max_length=80, label="Line under the ministry name")
     show_photo = forms.BooleanField(required=False, label="Show holder photo")
@@ -99,10 +102,10 @@ class DesignForm(forms.Form):
     font_size = forms.IntegerField(required=False, min_value=9, max_value=14, label="Text size (9 to 14)")
     qr_side = forms.ChoiceField(required=False, label="QR position",
                                 choices=[("right", "Bottom right"), ("left", "Bottom left")])
-    public_hide = forms.CharField(
-        required=False, max_length=200, label="Hide on the public verification page (comma separated keys)",
-        help_text="Certificate style only. The certificate itself is not changed. "
-                  "Example: father_name,mother_name,dob. The holder's name is always shown.")
+    public_hide = forms.MultipleChoiceField(
+        required=False, label="Hide on the public verification page", widget=forms.CheckboxSelectMultiple,
+        help_text="Tick what the public should not see. The certificate itself is not changed, "
+                  "and the holder's name is always shown.")
 
     background = forms.ImageField(
         required=False, label="Import background image (PNG or JPG, up to 5 MB)",
@@ -123,24 +126,40 @@ class DesignForm(forms.Form):
         current = cfg(doc_type)
         for name, field in self.fields.items():
             field.initial = current.get(name)
+        self.fields["org_color"].initial = not current.get("accent_color")
+        self.fields["accent_color"].initial = current.get("accent_color") or doc_type.ministry.primary_color
+        if "front_fields" in self.fields:
+            chosen = [k.strip() for k in (current.get("front_fields") or "").split(",") if k.strip()]
+            self._offer("front_fields", doc_type, chosen, chosen_first=True)
         if "public_hide" in self.fields:
-            self.fields["public_hide"].initial = ", ".join(current.get("public_hide") or [])
+            self._offer("public_hide", doc_type, list(current.get("public_hide") or []))
             if current.get("style") != "certificate":
                 del self.fields["public_hide"]  # only meaningful for certificate-style documents
                 del self.fields["cert_photo"]
 
+    def _offer(self, name, doc_type, chosen, chosen_first=False):
+        """Tick boxes for the document type's fields, plus any already chosen that are no longer in its form."""
+        from documents.labels import field_label
+        keys = list(doc_type.fields_schema or {})
+        keys += [k for k in chosen if k not in keys]
+        if chosen_first:
+            keys = chosen + [k for k in keys if k not in chosen]
+        self.fields[name].choices = [(k, field_label(doc_type, k)) for k in keys]
+        self.fields[name].initial = chosen
+
+    def clean_front_fields(self):
+        keys = self.cleaned_data.get("front_fields") or []  # in the order the page sent them
+        if len(keys) > 5:
+            raise forms.ValidationError("The card has room for five fields. Untick some.")
+        return ",".join(keys)
+
     def clean_accent_color(self):
+        if self.cleaned_data.get("org_color"):  # declared first, so already cleaned
+            return ""
         value = self.cleaned_data.get("accent_color", "").strip()
         if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
             raise forms.ValidationError("Use a hex colour like #0b5d3b.")
         return value
-
-    def clean_public_hide(self):
-        raw = self.cleaned_data.get("public_hide", "")
-        keys = [k.strip() for k in raw.split(",") if k.strip()]
-        if any(not re.fullmatch(r"\w+", k) for k in keys):
-            raise forms.ValidationError("Use field keys separated by commas, like father_name,mother_name.")
-        return keys
 
     def clean_background(self):
         f = self.cleaned_data.get("background")
@@ -149,7 +168,7 @@ class DesignForm(forms.Form):
         return f
 
     def config(self):
-        skip = ("background", "remove_background")
+        skip = ("background", "remove_background", "org_color")
         return {k: v for k, v in self.cleaned_data.items() if k not in skip and v not in ("", None)}
 
 

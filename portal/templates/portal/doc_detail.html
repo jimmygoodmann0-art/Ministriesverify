@@ -7,7 +7,7 @@
   {% if review_application %}<a class="btn" href="{% url 'portal:applications' %}">Review application</a>
   {% elif can_approve %}
     <form method="post" action="{% url 'portal:doc_approve' doc.pk %}">{% csrf_token %}
-      <button class="btn" onclick="return confirm('Approve and issue this document? This activates its QR code.')">Approve and issue</button></form>
+      <button class="btn" data-confirm="Approve and issue this document? This activates its QR code." data-about="{{ doc.holder_name }}, {{ doc.doc_type.name }}">Approve and issue</button></form>
   {% elif doc.issued_file %}<a class="btn" href="{% url 'portal:doc_download' doc.pk %}">Download PDF</a>{% endif %}
   {% if can_edit %}<a class="btn {% if can_approve or review_application %}alt{% endif %}" href="{% url 'portal:doc_edit' doc.pk %}">Edit draft</a>{% endif %}
   {% if share %}<a class="btn alt" href="{{ share.whatsapp }}" target="_blank" rel="noopener">Send by WhatsApp</a>{% endif %}
@@ -17,12 +17,12 @@
     {% if doc.data.fee_paid %}<a class="btn alt" href="{% url 'portal:doc_receipt' doc.pk %}" target="_blank">Receipt (PDF)</a>{% endif %}
     {% if can_reissue %}
     <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}
-      <button class="btn alt" onclick="return confirm('Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved.')">Reissue / renew</button></form>
+      <button class="btn alt" data-confirm="Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved." data-about="{{ doc.holder_name }}, {{ doc.doc_type.name }}">Reissue / renew</button></form>
     <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="duplicate">
-      <button class="btn alt" onclick="return confirm('Issue a duplicate copy (lost certificate)? Same details and number, marked DUPLICATE COPY. The old copy stops being valid when the new one is approved.')">Issue duplicate copy</button></form>
+      <button class="btn alt" data-confirm="Issue a duplicate copy (lost certificate)? Same details and number, marked DUPLICATE COPY. The old copy stops being valid when the new one is approved." data-about="{{ doc.holder_name }}, {{ doc.doc_type.name }}">Issue duplicate copy</button></form>
     {% endif %}
     {% if can_delete %}<form method="post" action="{% url 'portal:doc_delete' doc.pk %}">{% csrf_token %}
-      <button class="btn danger" onclick="return confirm('Delete this draft?')">Delete draft</button></form>{% endif %}
+      <button class="btn danger" data-confirm="Delete this draft?" data-about="{{ doc.holder_name }}, {{ doc.doc_type.name }}">Delete draft</button></form>{% endif %}
   </div></details>{% endif %}
   {% if needs_other_approver %}<span class="mute">You created this draft, so a different approver must approve it.</span>
   {% elif accepted_it %}<span class="mute">You accepted this application, so a different approver must approve it.</span>{% endif %}
@@ -64,7 +64,7 @@
   <p class="mute">Use for lost, stolen, cancelled or fraudulent documents. Takes effect immediately on every printed copy.</p>
   <form method="post" action="{% url 'portal:doc_revoke' doc.pk %}">{% csrf_token %}
     <label for="id_reason">Reason</label>{{ revoke_form.reason }}
-    <p><button class="btn danger" onclick="return confirm('Revoke this document? This cannot be undone.')">Revoke document</button></p>
+    <p><button class="btn danger" data-confirm="Revoke this document? This cannot be undone." data-about="{{ doc.holder_name }}, {{ doc.doc_type.name }}">Revoke document</button></p>
   </form>
 </details>
 {% endif %}

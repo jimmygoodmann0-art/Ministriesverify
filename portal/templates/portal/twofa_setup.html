@@ -7,7 +7,7 @@
   <p><span class="badge VALID">ON</span> You need your authenticator app every time you sign in.</p>
   <p>Recovery codes left: <strong>{{ codes_left }}</strong></p>
   <form method="post" action="{% url 'portal:twofa_codes' %}">{% csrf_token %}
-    <button class="btn alt" onclick="return confirm('Make new recovery codes? The old ones stop working.')">Make new recovery codes</button></form>
+    <button class="btn alt" data-confirm="Make new recovery codes? The old ones stop working.">Make new recovery codes</button></form>
   {% if required %}
     <p class="mute">This is required for your account type, so it cannot be turned off. Lost your phone? Ask a super admin to reset it.</p>
   {% else %}
