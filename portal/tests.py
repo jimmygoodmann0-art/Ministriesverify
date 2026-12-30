@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from documents.models import Document, DocumentType
 from ministries.models import Ministry, Membership
@@ -81,6 +81,7 @@ class BrandingTests(TestCase):
         self.assertEqual(brand_for(both, "ministries")["key"], "ministries")
 
 
+@override_settings(REQUIRE_2FA="off")  # these sign in as a super admin; two-factor is not what they test
 class StaffPageTests(TestCase):
     def test_super_admin_creates_staff_and_org_admin_cannot_make_admins(self):
         garowe = Ministry.objects.create(name="Garowe Local Government", slug="garowe-local-government")
@@ -114,7 +115,7 @@ class SessionLimitTests(TestCase):
         self.assertIn("expired=1", r["Location"])
 
 
-class PaperControlTests(TestCase):
+class PaperControlFirstTests(TestCase):
     def test_lost_range_blocks_printing_and_flags_printed_certificates(self):
         from .paper import add_lost, affected_documents, lost_entries, record_print
         ministry = Ministry.objects.create(name="M", slug="m")
@@ -125,7 +126,7 @@ class PaperControlTests(TestCase):
         fresh = Document.objects.create(ministry=ministry, doc_type=dt, holder_name="B", created_by=user,
                                         status=Document.Status.ACTIVE, data={})
         other = Ministry.objects.create(name="Other", slug="other")
-        add_lost(user, "A0001000", "A0001100", "stolen", org=ministry.pk)
+        add_lost(user, "A0001000", "A0001100", "stolen", ministry_id=ministry.pk)
         entry = lost_entries(force=True)[0]
         self.assertEqual([d.pk for d in affected_documents(entry)], [printed.pk])
         self.assertIn("lost or stolen", record_print(fresh, "A0001075", user))
@@ -137,7 +138,7 @@ class PaperControlTests(TestCase):
         self.assertIn("printed_at", fresh.data)
 
 
-class ReportFollowUpTests(TestCase):
+class ReportFollowUpFirstTests(TestCase):
     def test_reference_roundtrip_and_tamper(self):
         from verify.models import Report
         from verify.reports import make_reference, parse_reference, save_outcome, get_outcome
@@ -156,7 +157,8 @@ class ReportFollowUpTests(TestCase):
         self.assertContains(self.client.get("/report-status/?ref=" + ref), "genuine")
 
 
-class OrganisationTests(TestCase):
+@override_settings(REQUIRE_2FA="off")  # these sign in as a super admin; two-factor is not what they test
+class OrganisationFirstTests(TestCase):
     def test_local_government_organisation_gets_lg_slug_and_group(self):
         from ministries.groups import LOCAL, group_of, local_slugs
         root = User.objects.create_superuser("root", password="x")
@@ -257,6 +259,7 @@ class StatisticsKeyTests(TestCase):
         self.assertEqual(self.client.get("/api/v1/document-types/", **auth).status_code, 403)
 
 
+@override_settings(REQUIRE_2FA="off")  # these sign in as a super admin; two-factor is not what they test
 class StaffWorkTests(TestCase):
     """Dashboard, search, menu and edit pages."""
     def setUp(self):
@@ -449,3 +452,17 @@ class SomaliCoverageTests(TestCase):
         self.assertIn(lang.SO["Use the organisation's own colour"],
                       lang.to_somali("<b>Use the organisation&#x27;s own colour</b>"))
         self.assertIn(lang.SO["Delete this draft?"], lang.to_somali('<b data-confirm="Delete this draft?">x</b>'))
+
+
+@override_settings(REQUIRE_2FA="off")
+class EmptySystemTests(TestCase):
+    def test_super_admin_can_open_every_page_before_any_organisation_exists(self):
+        from django.urls import reverse
+        self.client.force_login(User.objects.create_superuser("first", password="x"))
+        menu = self.client.get("/portal/").context["menu"]
+        for name in (i["name"] for g in menu for i in g["items"]):
+            r = self.client.get(reverse(f"portal:{name}"))
+            if name in ("exports", "design_list"):  # these need an organisation and say so
+                self.assertEqual(r.status_code, 403, name)
+            else:
+                self.assertEqual(r.status_code, 200, name)

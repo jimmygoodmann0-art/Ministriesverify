@@ -51,7 +51,8 @@ def staff_required(view):
     @wraps(view)
     @login_required
     def wrapper(request, *args, **kwargs):
-        if not all_ministry_ids(request.user):
+        # a super admin must get in even before the first organisation exists: they are the one who creates it
+        if not request.user.is_superuser and not all_ministry_ids(request.user):
             raise PermissionDenied("Your account is not assigned to any ministry yet.")
         return view(request, *args, **kwargs)
     return wrapper
