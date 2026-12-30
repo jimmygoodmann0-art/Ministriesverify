@@ -1,7 +1,32 @@
 {% extends "portal/base.html" %}
 {% block title %}{{ doc.holder_name }}{% endblock %}
 {% block content %}
-<h1>{{ doc.holder_name }} <span class="badge {{ doc.effective_status }}">{% if doc.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ doc.effective_status }}{% endif %}</span></h1>
+<h1>{{ doc.holder_name }} <span class="badge {{ doc.effective_status }}">{{ doc.status_label }}</span></h1>
+
+<div class="card row">
+  {% if review_application %}<a class="btn" href="{% url 'portal:applications' %}">Review application</a>
+  {% elif can_approve %}
+    <form method="post" action="{% url 'portal:doc_approve' doc.pk %}">{% csrf_token %}
+      <button class="btn" onclick="return confirm('Approve and issue this document? This activates its QR code.')">Approve and issue</button></form>
+  {% elif doc.issued_file %}<a class="btn" href="{% url 'portal:doc_download' doc.pk %}">Download PDF</a>{% endif %}
+  {% if can_edit %}<a class="btn {% if can_approve or review_application %}alt{% endif %}" href="{% url 'portal:doc_edit' doc.pk %}">Edit draft</a>{% endif %}
+  {% if share %}<a class="btn alt" href="{{ share.whatsapp }}" target="_blank" rel="noopener">Send by WhatsApp</a>{% endif %}
+  {% if share or can_reissue or can_delete or doc.data.fee_paid %}
+  <details class="more"><summary class="btn alt">More</summary><div>
+    {% if share %}<a class="btn alt" href="{{ share.sms }}">Send by SMS</a>{% endif %}
+    {% if doc.data.fee_paid %}<a class="btn alt" href="{% url 'portal:doc_receipt' doc.pk %}" target="_blank">Receipt (PDF)</a>{% endif %}
+    {% if can_reissue %}
+    <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}
+      <button class="btn alt" onclick="return confirm('Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved.')">Reissue / renew</button></form>
+    <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="duplicate">
+      <button class="btn alt" onclick="return confirm('Issue a duplicate copy (lost certificate)? Same details and number, marked DUPLICATE COPY. The old copy stops being valid when the new one is approved.')">Issue duplicate copy</button></form>
+    {% endif %}
+    {% if can_delete %}<form method="post" action="{% url 'portal:doc_delete' doc.pk %}">{% csrf_token %}
+      <button class="btn danger" onclick="return confirm('Delete this draft?')">Delete draft</button></form>{% endif %}
+  </div></details>{% endif %}
+  {% if needs_other_approver %}<span class="mute">You created this draft, so a different approver must approve it.</span>
+  {% elif accepted_it %}<span class="mute">You accepted this application, so a different approver must approve it.</span>{% endif %}
+</div>
 
 <div class="card">
   {% if doc.photo %}<img class="photo" src="{{ doc.photo.url }}" alt="">{% endif %}
@@ -17,43 +42,15 @@
     {% if doc.is_legacy %}<dt>Type</dt><dd>Registered paper document (QR sticker){% if doc.legacy_scan %} · <a href="{% url 'portal:doc_scan' doc.pk %}">download scan</a>{% endif %}</dd>{% endif %}
     {% if doc.short_code %}<dt>Short code</dt><dd><code>{{ doc.short_code }}</code></dd>{% endif %}
     {% if security_code %}<dt>Security code</dt><dd><code>{{ security_code }}</code> <span class="mute">(printed on the card, shown on the verify page)</span></dd>{% endif %}
-    {% if doc.replaces %}<dt>Replaces</dt><dd><a href="{% url 'portal:doc_detail' doc.replaces.pk %}">earlier version #{{ doc.replaces.pk }}</a> ({{ doc.replaces.effective_status }})</dd>{% endif %}
-    {% for r in replacements %}<dt>Replaced by</dt><dd><a href="{% url 'portal:doc_detail' r.pk %}">version #{{ r.pk }}</a> ({{ r.effective_status }})</dd>{% endfor %}
+    {% if doc.replaces %}<dt>Replaces</dt><dd><a href="{% url 'portal:doc_detail' doc.replaces.pk %}">earlier version #{{ doc.replaces.pk }}</a> ({{ doc.replaces.status_label }})</dd>{% endif %}
+    {% for r in replacements %}<dt>Replaced by</dt><dd><a href="{% url 'portal:doc_detail' r.pk %}">version #{{ r.pk }}</a> ({{ r.status_label }})</dd>{% endfor %}
   </dl>
   <div style="clear:both"></div>
 </div>
 
-<div class="card row">
-  {% if doc.issued_file %}<a class="btn" href="{% url 'portal:doc_download' doc.pk %}">Download PDF</a>{% endif %}
-  {% if can_approve %}
-    <form method="post" action="{% url 'portal:doc_approve' doc.pk %}">{% csrf_token %}
-      <button class="btn" onclick="return confirm('Approve and issue this document? This activates its QR code.')">Approve and issue</button></form>
-  {% endif %}
-  {% if doc.data.fee_paid %}<a class="btn alt" href="{% url 'portal:doc_receipt' doc.pk %}" target="_blank">Receipt (PDF)</a>{% endif %}
-  {% if can_reissue %}
-    <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}
-      <button class="btn alt" onclick="return confirm('Start a replacement (renewal, lost card, corrected details)? The old document stays valid until the new one is approved.')">Reissue / renew</button></form>
-  {% endif %}
-  {% if can_reissue %}
-    <form method="post" action="{% url 'portal:doc_reissue' doc.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="duplicate">
-      <button class="btn alt" onclick="return confirm('Issue a duplicate copy (lost certificate)? Same details and number, marked DUPLICATE COPY. The old copy stops being valid when the new one is approved.')">Issue duplicate copy</button></form>
-  {% endif %}
-  {% if share %}
-    <a class="btn alt" href="{{ share.whatsapp }}" target="_blank" rel="noopener">Send by WhatsApp</a>
-    <a class="btn alt" href="{{ share.sms }}">Send by SMS</a>
-  {% endif %}
-  {% if can_edit %}<a class="btn alt" href="{% url 'portal:doc_edit' doc.pk %}">Edit draft</a>{% endif %}
-  {% if can_delete %}
-    <form method="post" action="{% url 'portal:doc_delete' doc.pk %}">{% csrf_token %}
-      <button class="btn danger" onclick="return confirm('Delete this draft?')">Delete draft</button></form>
-  {% endif %}
-  {% if needs_other_approver %}<span class="mute">You created this draft, so a different approver must approve it.</span>{% endif %}
-</div>
-
 {% if share and not share.has_phone %}<p class="mute">No family phone number is saved on this record, so WhatsApp or SMS will ask you to choose the contact.</p>{% endif %}
 {% if deceased_on %}<div class="card" style="border-left:4px solid var(--bad-line)"><strong>Holder recorded as deceased</strong> on {{ deceased_on }} (from a linked death certificate).</div>{% endif %}
-{% if app_state %}<div class="card"><strong>Online application:</strong> {{ app_state }}{% if doc.data.tracking_no %} · tracking <code>{{ doc.data.tracking_no }}</code>{% endif %}</div>{% endif %}
-{% if linked %}<div class="card"><h2>Linked records</h2><ul>{% for label, other in linked %}<li>{{ label }}: <a href="{% url 'portal:doc_detail' other.pk %}">{{ other.holder_name }}</a> ({{ other.doc_type.name }}, {{ other.effective_status }})</li>{% endfor %}</ul></div>{% endif %}
+{% if linked %}<div class="card"><h2>Linked records</h2><ul>{% for label, other in linked %}<li>{{ label }}: <a href="{% url 'portal:doc_detail' other.pk %}">{{ other.holder_name }}</a> ({{ other.doc_type.name }}, {{ other.status_label }})</li>{% endfor %}</ul></div>{% endif %}
 {% if can_serial %}<div class="card"><h2>Security paper</h2>
   <form method="post" action="{% url 'portal:doc_serial' doc.pk %}" class="row">{% csrf_token %}
     <input type="text" name="serial" value="{{ paper_serial }}" maxlength="40" placeholder="Serial number printed on the paper" style="flex:1;min-width:200px">
@@ -63,13 +60,13 @@
 {% endif %}
 
 {% if can_revoke %}
-<div class="card"><h2>Revoke</h2>
+<details class="card"><summary style="cursor:pointer;font-weight:600">Revoke this document</summary>
   <p class="mute">Use for lost, stolen, cancelled or fraudulent documents. Takes effect immediately on every printed copy.</p>
   <form method="post" action="{% url 'portal:doc_revoke' doc.pk %}">{% csrf_token %}
-    {{ revoke_form.reason }}
+    <label for="id_reason">Reason</label>{{ revoke_form.reason }}
     <p><button class="btn danger" onclick="return confirm('Revoke this document? This cannot be undone.')">Revoke document</button></p>
   </form>
-</div>
+</details>
 {% endif %}
 
 {% if doc.status == "revoked" and doc.revocation %}

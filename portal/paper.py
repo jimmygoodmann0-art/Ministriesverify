@@ -180,9 +180,9 @@ def record_print(doc, serial, user):
     if lost_entry_for(serial, doc.ministry_id):
         return (f"Serial {serial} is on the lost or stolen register. Do not use this sheet; "
                 "tell the registrar or an admin at once.")
-    prefix = org_prefixes().get(doc.ministry_id, "")
-    if prefix and not serial.startswith(prefix):
-        return f"Serial {serial} does not start with {prefix}, the paper prefix of {doc.ministry.name}. Check the sheet."
+    problem = prefix_error(serial, doc.ministry_id)
+    if problem:
+        return problem
     if in_stock(serial, doc.ministry_id) is False:
         return f"Serial {serial} is not in a batch recorded for {doc.ministry.name}. Check the number on the sheet."
     if Document.objects.filter(ministry=doc.ministry, data__paper_serial=serial).exclude(pk=doc.pk).exists():
@@ -206,6 +206,14 @@ def org_prefixes(force=False):
     return out
 
 
+def prefix_error(serial, ministry_id):
+    """Why this serial cannot belong to the organisation's own paper, or None."""
+    prefix = org_prefixes().get(ministry_id, "")
+    if prefix and not clean_serial(serial).startswith(prefix):
+        return f"Serial {serial} does not start with {prefix}, this organisation's paper prefix. Serials must start with {prefix}."
+    return None
+
+
 def set_org_prefix(user, ministry_id, prefix, ip=None):
     """Record the serial prefix of an organisation's security paper (empty = no rule). Raises ValueError if invalid."""
     prefix = clean_serial(prefix)
@@ -213,5 +221,8 @@ def set_org_prefix(user, ministry_id, prefix, ip=None):
         raise ValueError("Paper prefix: letters, numbers and dashes only, up to 20 characters.")
     if org_prefixes(force=True).get(ministry_id, "") == prefix:
         return
+    if prefix and any(p and mid != ministry_id and (p.startswith(prefix) or prefix.startswith(p))
+                      for mid, p in org_prefixes().items()):
+        raise ValueError(f"Paper prefix {prefix} overlaps with another organisation's prefix. Choose a different one.")
     AuditLog.objects.create(user=user, action="paper_prefix", detail=f"{ministry_id}|{prefix}", ip=ip)
     org_prefixes(force=True)

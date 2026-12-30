@@ -31,6 +31,8 @@ urlpatterns = [
     path("alerts/cron/", views.alerts_cron, name="alerts_cron"),
     path("translations/", views.translations, name="translations"),
     path("staff/", views.staff, name="staff"),
+    path("staff/new/", views.staff_new, name="staff_new"),
+    path("staff/<int:pk>/", views.staff_edit, name="staff_edit"),
     path("account/password/", auth_views.PasswordChangeView.as_view(
         template_name="portal/password_change.html", success_url="/portal/")
         , name="password_change"),
@@ -38,6 +40,8 @@ urlpatterns = [
     path("print-queue/", views.print_queue, name="print_queue"),
     path("paper-register/", views.paper_register, name="paper_register"),
     path("organisations/", views.organisations, name="organisations"),
+    path("organisations/new/", views.organisation_new, name="organisation_new"),
+    path("organisations/<int:pk>/", views.organisation_edit, name="organisation_edit"),
     path("reports/<int:pk>/outcome/", views.report_outcome, name="report_outcome"),
     path("posters/", views.posters, name="posters"),
     path("posters/<int:pk>.pdf", views.poster_pdf, name="poster_pdf"),

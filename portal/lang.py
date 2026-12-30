@@ -70,6 +70,27 @@ SO = {
 
 # placeholders, titles and aria-labels use the same dictionary
 SO["Reason, if rejecting (the applicant will see it)"] = "Sababta haddii la diido (codsaduhu wuu arkayaa)"
+SO.update({  # menu groups, work list, search and edit pages (to be checked by a Somali speaker)
+    "Daily work": "Shaqada maalinlaha", "Administration": "Maamulka", "Help and account": "Caawimo iyo akoon",
+    "Printing queue": "Safka daabacaadda", "Public reports": "Warbixinnada dadweynaha", "Staff": "Shaqaalaha",
+    "Organisations": "Hay'adaha", "Organisation": "Hay'adda", "Change password": "Beddel erayga sirta",
+    "Public posters": "Boorarka dadweynaha", "Waiting for you": "Adiga ayay ku sugayaan",
+    "Nothing is waiting for you.": "Wax ku sugaya ma jiraan.", "To approve": "In la ansixiyo",
+    "Online applications to check": "Codsiyada online ee la hubinayo",
+    "Certificates to print": "Shahaadooyinka la daabacayo", "Public reports to review": "Warbixinnada la eegayo",
+    "Application received": "Codsi la helay", "Application rejected": "Codsi la diiday",
+    "Expiring in 30 days": "Ku dhacaya 30 maalmood gudahood", "Search": "Raadi", "Clear": "Nadiifi",
+    "Name, certificate number, short code or phone": "Magac, lambarka shahaadada, koodka gaaban ama taleefan",
+    "More filters": "Shaandhayn dheeraad ah", "Document type": "Nooca dukumeentiga", "All": "Dhammaan",
+    "Created from": "La sameeyay laga bilaabo", "Created to": "La sameeyay ilaa", "documents found": "dukumeenti la helay",
+    "selected": "la doortay", "Select all on this page": "Dooro dhammaan boggan", "Print": "Daabac", "More": "Wax kale",
+    "Review application": "Eeg codsiga", "Revoke this document": "Jooji dukumeentigan", "Reason": "Sababta",
+    "Edit": "Wax ka beddel", "Add a staff member": "Ku dar shaqaale", "+ Add a staff member": "+ Ku dar shaqaale",
+    "Add an organisation": "Ku dar hay'ad", "+ Add an organisation": "+ Ku dar hay'ad", "Name": "Magaca",
+    "Roles": "Doorarka", "Role": "Doorka", "Active": "Shaqaynaya", "Switched off": "La damiyay",
+    "First name": "Magaca koowaad", "Last name": "Magaca dambe", "Details": "Faahfaahin", "Create": "Samee",
+    "Create account": "Samee akoon", "New password": "Eray sir ah oo cusub", "Remove": "Ka saar", "Add role": "Ku dar door",
+})
 SO["Serial number printed on the paper"] = "Lambarka lagu daabacay warqadda"
 
 _TEXT = re.compile(r">([^<>]+)<")

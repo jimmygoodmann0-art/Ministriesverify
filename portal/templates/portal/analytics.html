@@ -30,7 +30,7 @@
 </div>
 
 <div class="card"><h2>Results</h2><table>
-  {% for r in by_result %}<tr><td>{{ r.result }}</td><td>{{ r.n }}</td></tr>{% empty %}<tr><td class="mute">No scans yet.</td></tr>{% endfor %}
+  {% for r in by_result %}<tr><td>{{ r.label }}</td><td>{{ r.n }}</td></tr>{% empty %}<tr><td class="mute">No scans yet.</td></tr>{% endfor %}
 </table></div>
 
 <div class="card"><h2>By ministry</h2><table>

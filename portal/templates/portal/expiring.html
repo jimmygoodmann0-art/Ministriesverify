@@ -20,7 +20,7 @@
     <td><input type="checkbox" name="ids" value="{{ d.pk }}"></td>
     <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
     <td>{{ d.doc_type.name }}</td>
-    <td>{{ d.expires_at|date:"j M Y" }}{% if expired %} <span class="badge EXPIRED">EXPIRED</span>{% endif %}</td>
+    <td>{{ d.expires_at|date:"j M Y" }}{% if expired %} <span class="badge EXPIRED">Expired</span>{% endif %}</td>
     <td><a href="{{ share.whatsapp }}" target="_blank" rel="noopener">WhatsApp</a> · <a href="{{ share.sms }}">SMS</a></td>
   </tr>
   {% empty %}<tr><td colspan="5" class="mute">Nothing expiring in this period.</td></tr>{% endfor %}

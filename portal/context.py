@@ -1,4 +1,5 @@
-from .access import ministry_ids
+from .access import all_ministry_ids, ministry_ids
+from .menu import build_menu
 from .middleware import required_for
 from .models import TotpDevice
 
@@ -12,7 +13,10 @@ def nav(request):
             TotpDevice.objects.filter(user=user, confirmed=True).exists() or required_for(user)):
         return {"locked": True}
     is_admin = bool(ministry_ids(user, "admin"))
-    ctx = {"is_ministry_admin": is_admin}
+    match = getattr(request, "resolver_match", None)
+    ctx = {"is_ministry_admin": is_admin, "menu": build_menu(
+        match.url_name if match else "", issuer=bool(all_ministry_ids(user, "issuer")), admin=is_admin,
+        superuser=user.is_superuser)}
     if is_admin:
         from django.core.cache import cache
         from ministries.groups import current_section

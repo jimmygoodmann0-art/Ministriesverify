@@ -1,0 +1,19 @@
+{% extends "portal/base.html" %}
+{% block title %}{% if creating %}Add an organisation{% else %}{{ org.name }}{% endif %}{% endblock %}
+{% block content %}
+<p class="mute"><a href="{% url 'portal:organisations' %}">Organisations</a></p>
+<h1>{% if creating %}Add an organisation{% else %}{{ org.name }}{% endif %}</h1>
+<form method="post" enctype="multipart/form-data" class="card" action="{% if creating %}{% url 'portal:organisation_new' %}{% else %}{% url 'portal:organisation_edit' org.pk %}{% endif %}">{% csrf_token %}
+  <div class="fields">
+    <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ f.name }}" placeholder="e.g. Ministry of Health" required minlength="3" maxlength="200"></div>
+    {% if creating %}<div><label for="kind">Group</label><select id="kind" name="kind"><option value="ministry">Ministry</option><option value="local" {% if kind == "local" %}selected{% endif %}>Local Government</option></select></div>{% endif %}
+    <div><label for="signatory_title">Signatory title</label><input type="text" id="signatory_title" name="signatory_title" value="{{ f.signatory_title }}" maxlength="150"><span class="mute">Shown under the signature.</span></div>
+    <div><label for="contact_info">Contact</label><input type="text" id="contact_info" name="contact_info" value="{{ f.contact_info }}" maxlength="200"><span class="mute">Phone or e-mail shown to the public.</span></div>
+    <div><label for="serial_prefix">Paper prefix</label><input type="text" id="serial_prefix" name="serial_prefix" value="{{ f.serial_prefix }}" placeholder="e.g. GAR" maxlength="20"><span class="mute">How the serials on its security paper begin.</span></div>
+    <div><label for="primary_color">Colour</label><input type="color" id="primary_color" name="primary_color" value="{{ f.primary_color }}"></div>
+    <div><label for="logo">Logo (optional)</label>{% if org.logo %}<img src="{{ org.logo.url }}" alt="" style="height:48px;display:block;margin-bottom:6px">{% endif %}<input type="file" id="logo" name="logo" accept="image/png,image/jpeg"><span class="mute">PNG or JPEG under 2 MB.</span></div>
+  </div>
+  {% if not creating %}<p><label style="display:inline"><input type="checkbox" name="is_active" {% if org.is_active %}checked{% endif %}> Active</label> <span class="mute">When switched off, its staff can no longer work in it.</span></p>{% endif %}
+  <p class="row"><button class="btn">{% if creating %}Create{% else %}Save{% endif %}</button><a class="btn alt" href="{% url 'portal:organisations' %}">Cancel</a></p>
+</form>
+{% endblock %}

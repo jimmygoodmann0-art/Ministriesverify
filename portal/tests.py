@@ -255,3 +255,141 @@ class StatisticsKeyTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["issued"]["total"], 0)
         self.assertEqual(self.client.get("/api/v1/document-types/", **auth).status_code, 403)
+
+
+class StaffWorkTests(TestCase):
+    """Dashboard, search, menu and edit pages."""
+    def setUp(self):
+        self.org = Ministry.objects.create(name="Garowe Local Government", slug="garowe-local-government")
+        self.other = Ministry.objects.create(name="Ministry of Health", slug="ministry-of-health")
+        self.dt = DocumentType.objects.create(
+            ministry=self.org, name="Birth Certificate", layout="letter",
+            fields_schema={"father_name": {"type": "text", "label": "Father's name (Magaca Aabbaha)"}})
+        self.issuer, self.approver, self.admin = (self.person(r) for r in ("issuer", "approver", "admin"))
+        self.root = User.objects.create_superuser("root", password="x")
+
+    def person(self, role, org=None):
+        user = User.objects.create_user(f"{role}1", password="x")
+        Membership.objects.create(user=user, ministry=org or self.org, role=role)
+        return user
+
+    def doc(self, name, status="draft", **data):
+        return Document.objects.create(ministry=self.org, doc_type=self.dt, holder_name=name,
+                                       created_by=self.issuer, status=status, data=data)
+
+    def names(self, query):
+        return {d.holder_name for d in self.client.get("/portal/documents/", query).context["page"]}
+
+    def menu(self, user):
+        self.client.force_login(user)
+        return [i["name"] for g in self.client.get("/portal/").context["menu"] for i in g["items"]]
+
+    def test_menu_shows_each_role_only_its_pages_once_and_they_all_open(self):
+        menus = {u: self.menu(u) for u in (self.issuer, self.approver, self.admin, self.root)}
+        self.assertNotIn("staff", menus[self.issuer])
+        self.assertNotIn("doc_new", menus[self.approver])
+        self.assertIn("staff", menus[self.admin])
+        self.assertNotIn("organisations", menus[self.admin])
+        self.assertIn("organisations", menus[self.root])
+        from django.urls import reverse
+        for user, names in menus.items():
+            self.assertEqual(len(names), len(set(names)))
+            self.client.force_login(user)
+            for name in names:
+                self.assertEqual(self.client.get(reverse(f"portal:{name}")).status_code, 200, (user.username, name))
+
+    def test_dashboard_counts_only_what_the_person_can_act_on(self):
+        self.doc("Ready")
+        self.doc("Undecided", online_application="received")
+        self.doc("Refused", online_application="rejected")
+        self.doc("Taken by approver", online_application="accepted", accepted_by=self.approver.pk)
+        self.doc("Taken by issuer", online_application="accepted", accepted_by=self.issuer.pk)
+        self.doc("Unprinted", "active")
+        self.doc("Printed", "active", printed_at="2026-12-01T10:00:00")
+
+        def todo(user):
+            self.client.force_login(user)
+            r = self.client.get("/portal/")
+            return {label: n for n, label, _ in r.context["todo"]}, {d.holder_name for d in r.context["awaiting"]}
+        self.assertEqual(todo(self.approver), ({"To approve": 2}, {"Ready", "Taken by issuer"}))
+        self.assertEqual(todo(self.issuer), ({"Online applications to check": 1, "Certificates to print": 1}, set()))
+        self.assertEqual(self.names({"status": "draft"}), {"Ready", "Taken by approver", "Taken by issuer"})
+
+    def test_search_by_number_phone_and_short_code(self):
+        a = self.doc("Axmed", "active", registration_no="GAR-BC-2026-000123", contact_phone="+252 90 712 3456")
+        Document.objects.filter(pk=a.pk).update(short_code="ABCD-EFGH-JKLM")
+        self.doc("Faadumo", "active", registration_no="GAR-BC-2026-000124")
+        self.client.force_login(self.issuer)
+        for q in ("axmed", "000123", "0907123456", "907 123 456", "abcdefghjklm", "ABCD-EFGH"):
+            self.assertEqual(self.names({"q": q}), {"Axmed"}, q)
+        self.assertEqual(self.names({"q": "nobody"}), set())
+
+    def test_filters_and_bad_input(self):
+        self.doc("Axmed")
+        self.client.force_login(self.issuer)
+        self.assertEqual(self.names({"type": self.dt.pk, "org": self.org.pk, "from": "2020-01-01"}), {"Axmed"})
+        self.assertEqual(self.names({"to": "2020-01-01"}), set())
+        self.assertEqual(self.names({"org": self.other.pk}), set())
+        self.assertEqual(self.names({"from": "2026-02-31", "to": "x", "type": "x", "org": "x"}), {"Axmed"})
+
+    def test_labels_replace_internal_names_and_codes(self):
+        d = self.doc("Axmed", father_name="Cali", online_application="received", tracking_no="APP-1")
+        self.client.force_login(self.issuer)
+        page = self.client.get("/portal/applications/")
+        self.assertContains(page, "Magaca Aabbaha")
+        self.assertNotContains(page, "father_name")
+        detail = self.client.get(f"/portal/documents/{d.pk}/")
+        self.assertContains(detail, "Application received")
+        self.assertContains(detail, "Review application")
+        self.assertNotContains(detail, "NOT_ISSUED<")
+
+    def test_person_who_accepted_an_application_is_not_offered_approval(self):
+        d = self.doc("Axmed", online_application="accepted", accepted_by=self.approver.pk)
+        self.client.force_login(self.approver)
+        self.assertNotContains(self.client.get(f"/portal/documents/{d.pk}/"), "Approve and issue</button>")
+
+    def test_staff_edit_page_and_its_limits(self):
+        outsider = User.objects.create_user("outsider", password="x")
+        Membership.objects.create(user=outsider, ministry=self.other, role="issuer")
+        self.client.force_login(self.admin)
+        url = f"/portal/staff/{self.issuer.pk}/"
+        self.client.post(url, {"action": "details", "first_name": "Cali", "last_name": "Nuur", "email": "bad"})
+        self.issuer.refresh_from_db()
+        self.assertEqual(self.issuer.first_name, "")
+        self.client.post(url, {"action": "details", "first_name": "Cali", "last_name": "Nuur", "email": "a@example.com"})
+        self.issuer.refresh_from_db()
+        self.assertEqual((self.issuer.get_full_name(), self.issuer.email), ("Cali Nuur", "a@example.com"))
+        self.client.post(url, {"action": "add_role", "ministry": self.org.pk, "role": "admin"})
+        self.assertFalse(Membership.objects.filter(user=self.issuer, role="admin").exists())
+        page = self.client.post(url, {"action": "reset"})
+        self.issuer.refresh_from_db()
+        self.assertTrue(self.issuer.check_password(page.context["new_password"]))
+        for pk in (outsider.pk, self.root.pk):
+            self.assertEqual(self.client.get(f"/portal/staff/{pk}/").status_code, 404)
+            self.assertEqual(self.client.post(f"/portal/staff/{pk}/", {"action": "reset"}).status_code, 404)
+        self.client.post(f"/portal/staff/{self.admin.pk}/", {"action": "toggle"})
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_active)
+        self.client.force_login(self.issuer)
+        self.assertEqual(self.client.get("/portal/staff/new/").status_code, 403)
+
+    def test_refused_staff_form_keeps_what_was_typed(self):
+        self.client.force_login(self.admin)
+        r = self.client.post("/portal/staff/new/", {"username": "no spaces", "first_name": "Hodan",
+                                                    "ministry": self.org.pk, "role": "issuer"})
+        self.assertContains(r, 'value="Hodan"')
+
+    def test_organisation_edit_saves_all_or_nothing(self):
+        from .paper import set_org_prefix
+        set_org_prefix(self.root, self.other.pk, "MOH-")
+        url = f"/portal/organisations/{self.org.pk}/"
+        form = {"name": "Garowe City", "primary_color": "#0b5d3b", "is_active": "on", "serial_prefix": "MOH-1"}
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(url, form).status_code, 403)
+        self.client.force_login(self.root)
+        self.client.post(url, form)
+        self.org.refresh_from_db()
+        self.assertEqual(self.org.name, "Garowe Local Government")
+        self.client.post(url, {**form, "serial_prefix": "GAR-"})
+        self.org.refresh_from_db()
+        self.assertEqual((self.org.name, self.org.slug), ("Garowe City", "garowe-local-government"))

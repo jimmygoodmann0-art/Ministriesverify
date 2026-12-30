@@ -40,6 +40,7 @@ from django_ratelimit.decorators import ratelimit
 from documents.imaging import placeholder_photo_bytes
 from documents.models import Document, DocumentType, StoredFile
 from documents.duplicates import find_duplicates, signature as duplicate_signature
+from documents.labels import labelled_items, status_label
 from documents.links import linked_records
 from documents.render import build_label_sheet_pdf, build_pdf, build_print_pdf, build_sheet_pdf
 from documents.signing import check_code, short_code_for
@@ -67,49 +68,114 @@ class PortalLogin(LoginView):
     redirect_authenticated_user = True
 
 
+def awaiting_approval(docs):
+    """Drafts an approver can act on: not online applications staff have yet to accept, nor rejected ones."""
+    return docs.filter(status=Document.Status.DRAFT).filter(
+        Q(data__online_application__isnull=True) | Q(data__online_application="accepted"))
+
+
 @staff_required
 def dashboard(request):
     user = request.user
     docs = visible_documents(user)
     now = timezone.now()
+    active = docs.filter(status=Document.Status.ACTIVE)
     stats = {
-        "draft": docs.filter(status=Document.Status.DRAFT).count(),
-        "active": docs.filter(status=Document.Status.ACTIVE).exclude(expires_at__lt=now).count(),
-        "expiring": docs.filter(status=Document.Status.ACTIVE, expires_at__gte=now,
-                                expires_at__lte=now + timedelta(days=30)).count(),
+        "draft": awaiting_approval(docs).count(),
+        "active": active.exclude(expires_at__lt=now).count(),
+        "expiring": active.filter(expires_at__gte=now, expires_at__lte=now + timedelta(days=30)).count(),
         "revoked": docs.filter(status=Document.Status.REVOKED).count(),
     }
-    awaiting = (docs.filter(status=Document.Status.DRAFT, ministry_id__in=ministry_ids(user, "approver"))
-                .exclude(created_by=user).order_by("created_at")[:10])
+    to_approve = (awaiting_approval(docs).filter(ministry_id__in=ministry_ids(user, "approver"))
+                  .order_by("created_at"))
+    if not user.is_superuser:  # the same rules as Document.approve
+        to_approve = to_approve.exclude(created_by=user).filter(
+            Q(data__accepted_by__isnull=True) | ~Q(data__accepted_by=user.pk))
+    issuer_docs = docs.filter(ministry_id__in=ministry_ids(user, "issuer"))
+    open_reports = Report.objects.filter(document__in=docs.filter(ministry_id__in=ministry_ids(user, "admin")),
+                                         status=Report.Status.OPEN)
+    todo = [
+        (to_approve.count(), "To approve", reverse("portal:doc_list") + "?status=draft"),
+        (issuer_docs.filter(status=Document.Status.DRAFT, data__online_application="received").count(),
+         "Online applications to check", reverse("portal:applications")),
+        (issuer_docs.filter(status=Document.Status.ACTIVE, is_legacy=False, data__printed_at__isnull=True).count(),
+         "Certificates to print", reverse("portal:print_queue")),
+        (open_reports.count(), "Public reports to review", reverse("portal:reports")),
+    ]
     recent_scans = ScanLog.objects.filter(document__in=docs).select_related("document").order_by("-scanned_at")[:8]
     return render(request, "portal/dashboard.html", {
-        "stats": stats, "awaiting": awaiting, "recent": docs.order_by("-created_at")[:8],
+        "stats": stats, "awaiting": to_approve[:10], "todo": [t for t in todo if t[0]],
+        "recent": docs.order_by("-created_at")[:8],
         "recent_scans": recent_scans, "can_issue": bool(ministry_ids(user, "issuer")),
-        "open_reports": Report.objects.filter(document__in=docs, status=Report.Status.OPEN).count(),
     })
+
+
+SEARCH_KEYS = ("registration_no", "id_number", "tracking_no", "paper_serial", "receipt_no", "payment_ref")
+
+
+def _search(docs, q):
+    """Holder name, certificate number, short code, the ministry's own reference, or phone number."""
+    match = Q(holder_name__icontains=q) | Q(external_ref__icontains=q) | Q(short_code__icontains=q)
+    for key in SEARCH_KEYS:
+        match |= Q(**{f"data__{key}__icontains": q})
+    compact = re.sub(r"[^A-Za-z0-9]", "", q).upper()
+    if len(compact) == 12:  # a short code typed without its dashes
+        match |= Q(short_code="-".join((compact[:4], compact[4:8], compact[8:])))
+    if re.fullmatch(r"[\d\s()+.-]+", q):
+        digits = re.sub(r"\D", "", q).lstrip("0")
+        if len(digits) >= 5:  # phone numbers are stored as typed, so allow any spacing between the digits
+            match |= Q(data__contact_phone__iregex=r"\D*".join(digits))
+    return docs.filter(match)
 
 
 @staff_required
 def doc_list(request):
-    docs = visible_documents(request.user).order_by("-created_at")
-    q = request.GET.get("q", "").strip()
+    visible = visible_documents(request.user)
+    docs = visible.order_by("-created_at")
+    q = request.GET.get("q", "").strip()[:100]
     status = request.GET.get("status", "")
     now = timezone.now()
     if q:
-        docs = docs.filter(holder_name__icontains=q)
-    if status == "expired":
+        docs = _search(docs, q)
+    if status == "draft":
+        docs = awaiting_approval(docs)
+    elif status == "expired":
         docs = docs.filter(status=Document.Status.ACTIVE, expires_at__lt=now)
     elif status == "active":
         docs = docs.filter(status=Document.Status.ACTIVE).exclude(expires_at__lt=now)
-    elif status in ("draft", "revoked", "superseded"):
+    elif status == "expiring":
+        docs = docs.filter(status=Document.Status.ACTIVE, expires_at__gte=now,
+                           expires_at__lte=now + timedelta(days=30))
+    elif status in ("revoked", "superseded"):
         docs = docs.filter(status=status)
+
+    orgs = Ministry.objects.filter(pk__in=ministry_ids(request.user)).order_by("name")
+    types = DocumentType.objects.filter(ministry__in=orgs).select_related("ministry").order_by("ministry__name", "name")
+    org, dt = request.GET.get("org", ""), request.GET.get("type", "")
+    if org.isdigit():
+        docs = docs.filter(ministry_id=int(org))
+    if dt.isdigit():
+        docs = docs.filter(doc_type_id=int(dt))
+    dates = {}
+    for name, lookup in (("from", "created_at__date__gte"), ("to", "created_at__date__lte")):
+        try:
+            day = parse_date(request.GET.get(name, ""))
+        except ValueError:  # e.g. 2026-02-31
+            day = None
+        dates[name] = day.isoformat() if day else ""
+        if day:
+            docs = docs.filter(**{lookup: day})
+
     page = Paginator(docs, 25).get_page(request.GET.get("page"))
     params = request.GET.copy()
     params.pop("page", None)
+    narrowed = bool(org or dt or dates["from"] or dates["to"])
     return render(request, "portal/doc_list.html", {
-        "page": page, "q": q, "status": status, "qs": params.urlencode(),
+        "page": page, "q": q, "status": status, "qs": params.urlencode(), "orgs": orgs, "types": types,
+        "org": org, "type": dt, "date_from": dates["from"], "date_to": dates["to"], "narrowed": narrowed,
+        "filtered": narrowed or bool(q or status), "many_orgs": len(orgs) > 1,
+        "can_approve": bool(ministry_ids(request.user, "approver")),
     })
-
 
 
 def _payment_blocked(form, exclude_ids=()):
@@ -184,12 +250,19 @@ def doc_detail(request, pk):
     doc = get_object_or_404(visible_documents(request.user), pk=pk)
     user = request.user
     is_draft = doc.status == Document.Status.DRAFT
+    data = doc.data or {}
+    app_state = data.get("online_application", "")
+    undecided = app_state in ("received", "rejected")  # staff have not accepted this online application
+    accepted_it = str(data.get("accepted_by") or "") == str(user.pk) and not user.is_superuser
     return render(request, "portal/doc_detail.html", {
         "doc": doc,
-        "data_items": [(k.replace("_", " ").title(), v) for k, v in (doc.data or {}).items()],
+        "data_items": labelled_items(doc),
         "can_edit": is_draft and has_role(user, doc.ministry_id, "issuer"),
         "can_approve": is_draft and has_role(user, doc.ministry_id, "approver")
-                       and (doc.created_by_id != user.id or user.is_superuser),
+                       and (doc.created_by_id != user.id or user.is_superuser)
+                       and not undecided and not accepted_it,
+        "review_application": is_draft and app_state == "received" and has_role(user, doc.ministry_id, "issuer"),
+        "accepted_it": is_draft and app_state == "accepted" and accepted_it,
         "needs_other_approver": is_draft and doc.created_by_id == user.id and not user.is_superuser,
         "can_revoke": doc.status == Document.Status.ACTIVE and has_role(user, doc.ministry_id, "admin"),
         "can_delete": is_draft and (doc.created_by_id == user.id or has_role(user, doc.ministry_id, "admin")),
@@ -202,7 +275,6 @@ def doc_detail(request, pk):
         "deceased_on": (doc.data or {}).get("deceased_on", ""),
         "paper_serial": (doc.data or {}).get("paper_serial", ""),
         "can_serial": doc.status == Document.Status.ACTIVE and has_role(user, doc.ministry_id, "issuer"),
-        "app_state": (doc.data or {}).get("online_application", ""),
         "security_code": check_code(doc) if doc.status != Document.Status.DRAFT else "",
         "scan_count": doc.scans.count(),
         "audit": doc.audit.select_related("user")[:15],
@@ -483,6 +555,11 @@ def doc_bulk(request):
 
 
 # ---------- analytics and public reports ----------
+def _scan_results(scans):
+    return [{"label": status_label(r["result"]), "n": r["n"]}
+            for r in scans.values("result").annotate(n=Count("id")).order_by("-n")]
+
+
 @staff_required
 def analytics(request):
     user = request.user
@@ -505,7 +582,7 @@ def analytics(request):
     return render(request, "portal/analytics.html", {
         "total": scans.count(),
         "per_day": [(d, n, round(n * 100 / peak)) for d, n in per_day],
-        "by_result": scans.values("result").annotate(n=Count("id")).order_by("-n"),
+        "by_result": _scan_results(scans),
         "by_ministry": scans.values("document__ministry__name").annotate(n=Count("id")).order_by("-n"),
         "top": (scans.values("document_id", "document__holder_name", "document__doc_type__name")
                 .annotate(n=Count("id")).order_by("-n")[:10]),
@@ -608,7 +685,7 @@ def registry(request):
         "by_approver": issued.exclude(approved_by=None).values("approved_by__username").annotate(n=Count("id")).order_by("-n")[:15],
         "sex": sex.most_common(), "places": places.most_common(10),
         "fees": sorted(fees.items()), "by_method": sorted(by_method.items()), "fee_total": round(sum(fees.values()), 2),
-        "scan_total": scans.count(), "scan_by_result": scans.values("result").annotate(n=Count("id")).order_by("-n"),
+        "scan_total": scans.count(), "scan_by_result": _scan_results(scans),
         "open_reports": Report.objects.filter(document__in=issued, status=Report.Status.OPEN).count(),
         "revoked": issued.filter(status=Document.Status.REVOKED).count(),
         "duplicates": issued.filter(data__has_key="copy_no").count(),
@@ -1078,7 +1155,8 @@ def applications(request):
     docs = (visible_documents(request.user)
             .filter(doc_type__in=_issuer_types(request.user), status=Document.Status.DRAFT,
                     data__online_application="received").order_by("created_at"))
-    rows = [(d, find_duplicates(d.doc_type, d.holder_name, d.data or {}, exclude_ids=(d.pk,)))
+    rows = [(d, labelled_items(d, skip=("tracking_no",)),
+             find_duplicates(d.doc_type, d.holder_name, d.data or {}, exclude_ids=(d.pk,)))
             for d in docs[:100]]
     return render(request, "portal/applications.html", {"rows": rows})
 
@@ -1339,86 +1417,134 @@ def _manageable_users(actor):
     return users.filter(pk__in=ok), scope
 
 
-@staff_required
-def staff(request):
-    from django.contrib.auth import get_user_model
-    from django.contrib.auth.password_validation import validate_password
-    from ministries.models import Membership
-    import secrets
-
-    actor = request.user
+def _staff_context(actor):
     if not _is_admin_somewhere(actor):
         raise PermissionDenied
     users, scope = _manageable_users(actor)
-    ministries = Ministry.objects.filter(pk__in=scope, is_active=True).order_by("name")
-    User = get_user_model()
-    new_password = None
-    shown_user = None
-    if request.method == "POST":
-        action = request.POST.get("action")
+    return users, scope, {
+        "ministries": Ministry.objects.filter(pk__in=scope, is_active=True).order_by("name"),
+        "roles": [(k, v) for k, v in ROLE_NAMES.items() if k != "admin" or actor.is_superuser],
+    }
+
+
+def _clean_email(value):
+    from django.core.validators import validate_email
+    value = value.strip()
+    if value:
         try:
-            if action == "create":
-                username = request.POST.get("username", "").strip().lower()
-                ministry = get_object_or_404(ministries, pk=request.POST.get("ministry"))
-                role = request.POST.get("role")
-                if role not in ROLE_NAMES or (role == "admin" and not actor.is_superuser):
-                    raise ValueError("Choose a role you are allowed to give.")
-                if not re.fullmatch(r"[a-z0-9._-]{3,30}", username):
-                    raise ValueError("Username: 3 to 30 letters, numbers, dot, dash or underscore.")
-                if User.objects.filter(username=username).exists():
-                    raise ValueError("That username is already taken.")
-                new_password = secrets.token_urlsafe(9)
-                user = User.objects.create_user(username, request.POST.get("email", "").strip(), new_password,
+            validate_email(value)
+        except ValidationError:
+            raise ValueError("That e-mail address does not look right.")
+    return value
+
+
+def _role_choice(request, ctx):
+    ministry = get_object_or_404(ctx["ministries"], pk=request.POST.get("ministry"))
+    role = request.POST.get("role")
+    if role not in dict(ctx["roles"]):
+        raise ValueError("Choose a role you are allowed to give.")
+    return ministry, role
+
+
+@staff_required
+def staff(request):
+    if request.method == "POST":
+        return staff_new(request)
+    users, scope, ctx = _staff_context(request.user)
+    q = request.GET.get("q", "").strip()[:60]
+    if q:
+        users = users.filter(Q(username__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q))
+    with_2fa = set(TotpDevice.objects.filter(confirmed=True).values_list("user_id", flat=True))
+    rows = [{"u": u, "roles": [m for m in u.memberships.all() if m.ministry_id in scope], "mfa": u.pk in with_2fa}
+            for u in users.prefetch_related("memberships__ministry")]
+    return render(request, "portal/staff.html", {"rows": rows, "q": q})
+
+
+@staff_required
+def staff_new(request):
+    from django.contrib.auth import get_user_model
+    from ministries.models import Membership
+    import secrets
+
+    users, scope, ctx = _staff_context(request.user)
+    if request.method == "POST":
+        User = get_user_model()
+        username = request.POST.get("username", "").strip().lower()
+        try:
+            ministry, role = _role_choice(request, ctx)
+            if not re.fullmatch(r"[a-z0-9._-]{3,30}", username):
+                raise ValueError("Username: 3 to 30 letters, numbers, dot, dash or underscore.")
+            if User.objects.filter(username=username).exists():
+                raise ValueError("That username is already taken.")
+            email = _clean_email(request.POST.get("email", ""))
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        else:
+            password = secrets.token_urlsafe(9)
+            with transaction.atomic():
+                user = User.objects.create_user(username, email, password,
                                                 first_name=request.POST.get("first_name", "").strip()[:60],
                                                 last_name=request.POST.get("last_name", "").strip()[:60])
                 Membership.objects.create(user=user, ministry=ministry, role=role)
                 _audit(request, "staff_created", detail=f"{username} {role} @ {ministry.name}")
-                shown_user = user
-            else:
-                user = get_object_or_404(users, pk=request.POST.get("user"))
-                if action == "reset":
-                    new_password = secrets.token_urlsafe(9)
-                    user.set_password(new_password)
-                    user.save(update_fields=["password"])
-                    _audit(request, "staff_password_reset", detail=user.username)
-                    shown_user = user
-                elif action == "reset_2fa":
-                    TotpDevice.objects.filter(user=user).delete()
-                    _audit(request, "staff_2fa_reset", detail=user.username)
-                    messages.success(request, f"Two-factor login reset for {user.username}. They set it up again at next sign-in.")
-                elif action == "toggle":
-                    if user.pk == actor.pk:
-                        raise ValueError("You cannot switch off your own account.")
-                    user.is_active = not user.is_active
-                    user.save(update_fields=["is_active"])
-                    _audit(request, "staff_active" if user.is_active else "staff_disabled", detail=user.username)
-                    messages.success(request, f"{user.username} is now {'active' if user.is_active else 'switched off'}.")
-                elif action == "add_role":
-                    ministry = get_object_or_404(ministries, pk=request.POST.get("ministry"))
-                    role = request.POST.get("role")
-                    if role not in ROLE_NAMES or (role == "admin" and not actor.is_superuser):
-                        raise ValueError("Choose a role you are allowed to give.")
-                    Membership.objects.get_or_create(user=user, ministry=ministry, role=role)
-                    _audit(request, "staff_role_added", detail=f"{user.username} {role} @ {ministry.name}")
-                    messages.success(request, "Role added.")
-                elif action == "remove_role":
-                    m = get_object_or_404(Membership, pk=request.POST.get("membership"), user=user, ministry_id__in=scope)
-                    _audit(request, "staff_role_removed", detail=f"{user.username} {m.role} @ {m.ministry.name}")
-                    m.delete()
-                    messages.success(request, "Role removed.")
+            return render(request, "portal/staff_password.html", {"person": user, "new_password": password, "created": True})
+    return render(request, "portal/staff_new.html", {**ctx, "typed": request.POST})
+
+
+@staff_required
+def staff_edit(request, pk):
+    from ministries.models import Membership
+    import secrets
+
+    users, scope, ctx = _staff_context(request.user)
+    user = get_object_or_404(users, pk=pk)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "details":
+                email = _clean_email(request.POST.get("email", ""))
+                user.first_name = request.POST.get("first_name", "").strip()[:60]
+                user.last_name = request.POST.get("last_name", "").strip()[:60]
+                user.email = email
+                user.save(update_fields=["first_name", "last_name", "email"])
+                _audit(request, "staff_details_changed", detail=user.username)
+                messages.success(request, "Saved.")
+            elif action == "reset":
+                password = secrets.token_urlsafe(9)
+                user.set_password(password)
+                user.save(update_fields=["password"])
+                _audit(request, "staff_password_reset", detail=user.username)
+                return render(request, "portal/staff_password.html", {"person": user, "new_password": password})
+            elif action == "reset_2fa":
+                TotpDevice.objects.filter(user=user).delete()
+                _audit(request, "staff_2fa_reset", detail=user.username)
+                messages.success(request, f"Two-factor login reset for {user.username}. They set it up again at next sign-in.")
+            elif action == "toggle":
+                if user.pk == request.user.pk:
+                    raise ValueError("You cannot switch off your own account.")
+                user.is_active = not user.is_active
+                user.save(update_fields=["is_active"])
+                _audit(request, "staff_active" if user.is_active else "staff_disabled", detail=user.username)
+                messages.success(request, f"{user.username} is now {'active' if user.is_active else 'switched off'}.")
+            elif action == "add_role":
+                ministry, role = _role_choice(request, ctx)
+                Membership.objects.get_or_create(user=user, ministry=ministry, role=role)
+                _audit(request, "staff_role_added", detail=f"{user.username} {role} @ {ministry.name}")
+                messages.success(request, "Role added.")
+            elif action == "remove_role":
+                m = get_object_or_404(Membership, pk=request.POST.get("membership"), user=user, ministry_id__in=scope)
+                _audit(request, "staff_role_removed", detail=f"{user.username} {m.role} @ {m.ministry.name}")
+                m.delete()
+                messages.success(request, "Role removed.")
+                if not _manageable_users(request.user)[0].filter(pk=user.pk).exists():  # that was their last role
+                    return redirect("portal:staff")
         except ValueError as exc:
             messages.error(request, str(exc))
-        if new_password is None:
-            return redirect("portal:staff")
-        users, scope = _manageable_users(actor)
-    rows = []
-    for u in users.prefetch_related("memberships__ministry"):
-        rows.append({"u": u, "roles": [m for m in u.memberships.all() if m.ministry_id in scope],
-                     "mfa": TotpDevice.objects.filter(user=u, confirmed=True).exists()})
-    return render(request, "portal/staff.html", {
-        "rows": rows, "ministries": ministries, "roles": [(k, v) for k, v in ROLE_NAMES.items()
-                                                        if k != "admin" or actor.is_superuser],
-        "new_password": new_password, "shown_user": shown_user})
+        return redirect("portal:staff_edit", pk=user.pk)
+    return render(request, "portal/staff_edit.html", {
+        **ctx, "person": user, "is_self": user.pk == request.user.pk,
+        "memberships": user.memberships.filter(ministry_id__in=scope).select_related("ministry"),
+        "mfa": TotpDevice.objects.filter(user=user, confirmed=True).exists()})
 
 
 @login_required
@@ -1497,69 +1623,99 @@ def paper_register(request):
 
 
 # ---------------------------------------------------------------- organisations (replaces the raw admin screens)
+def _save_organisation(request, org=None):
+    """Create or update an organisation from the form. Raises ValueError with a message for the person."""
+    from django.utils.text import slugify
+    from ministries.groups import LOCAL_PREFIX
+    from .paper import set_org_prefix
+    name = request.POST.get("name", "").strip()[:200]
+    color = request.POST.get("primary_color", "").strip() or "#0b5d3b"
+    logo = request.FILES.get("logo")
+    if len(name) < 3:
+        raise ValueError("Give the organisation a name.")
+    if Ministry.objects.filter(name__iexact=name).exclude(pk=org.pk if org else None).exists():
+        raise ValueError("An organisation with that name already exists.")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise ValueError("Colour must look like #0b5d3b.")
+    if logo and (logo.size > 2 * 1024 * 1024 or logo.content_type not in ("image/png", "image/jpeg")):
+        raise ValueError("Logo must be a PNG or JPEG under 2 MB.")
+    creating = org is None
+    if creating:
+        base = slugify(name)[:45] or "organisation"  # the slug column holds 50 characters
+        local = request.POST.get("kind") == "local" and not base.startswith(LOCAL_PREFIX)
+        org = Ministry(slug=(LOCAL_PREFIX if local else "") + base)
+        if Ministry.objects.filter(slug=org.slug).exists():
+            raise ValueError("An organisation with that name already exists.")
+    else:
+        org.is_active = request.POST.get("is_active") == "on"
+    org.name, org.primary_color = name, color
+    org.signatory_title = request.POST.get("signatory_title", "").strip()[:150]
+    org.contact_info = request.POST.get("contact_info", "").strip()[:200]
+    if logo:
+        org.logo = logo
+    with transaction.atomic():  # a refused paper prefix must not leave the rest half saved
+        org.save()
+        set_org_prefix(request.user, org.pk, request.POST.get("serial_prefix", ""), request.META.get("REMOTE_ADDR"))
+        _audit(request, "organisation_created" if creating else "organisation_updated",
+               detail=f"{name} ({org.slug})" if creating else name)
+    return org
+
+
 @staff_required
 def organisations(request):
     if not request.user.is_superuser:
         raise PermissionDenied
-    from django.utils.text import slugify
-    from ministries.groups import LOCAL, LOCAL_PREFIX, group_of, local_slugs
     if request.method == "POST":
-        action = request.POST.get("action")
-        name = request.POST.get("name", "").strip()[:200]
-        color = request.POST.get("primary_color", "").strip() or "#0b5d3b"
+        return organisation_new(request)
+    from ministries.groups import LOCAL, current_section, group_of
+    from .paper import org_prefixes
+    section, prefixes = current_section.get(), org_prefixes(force=True)
+    rows = [{"o": o, "prefix": prefixes.get(o.pk, ""),
+             "group": "Local Government" if group_of(o.slug) == LOCAL else "Ministry"}
+            for o in Ministry.objects.order_by("name") if section == "all" or group_of(o.slug) == section]
+    return render(request, "portal/organisations.html", {"rows": rows})
+
+
+@staff_required
+def organisation_new(request):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    if request.method == "POST":
         try:
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-                raise ValueError("Colour must look like #0b5d3b.")
-            logo = request.FILES.get("logo")
-            if logo and (logo.size > 2 * 1024 * 1024 or logo.content_type not in ("image/png", "image/jpeg")):
-                raise ValueError("Logo must be a PNG or JPEG under 2 MB.")
-            if action == "create":
-                if len(name) < 3:
-                    raise ValueError("Give the organisation a name.")
-                base = slugify(name)[:60] or "organisation"
-                slug = (LOCAL_PREFIX if request.POST.get("kind") == "local" else "") + base
-                if slug == LOCAL_PREFIX + base and base.startswith(LOCAL_PREFIX):
-                    slug = base
-                if Ministry.objects.filter(slug=slug).exists() or Ministry.objects.filter(name__iexact=name).exists():
-                    raise ValueError("An organisation with that name already exists.")
-                org = Ministry.objects.create(name=name, slug=slug, primary_color=color,
-                                              signatory_title=request.POST.get("signatory_title", "").strip()[:150],
-                                              contact_info=request.POST.get("contact_info", "").strip()[:200])
-                if logo:
-                    org.logo = logo
-                    org.save(update_fields=["logo"])
-                local_slugs(force=True)
-                from .paper import set_org_prefix
-                set_org_prefix(request.user, org.pk, request.POST.get("serial_prefix", ""), request.META.get("REMOTE_ADDR"))
-                _audit(request, "organisation_created", detail=f"{name} ({slug})")
-                messages.success(request, f"{name} created. Add its staff on the Staff page, and its document types under Design.")
-            elif action == "update":
-                org = get_object_or_404(Ministry, pk=request.POST.get("org"))
-                if len(name) >= 3 and not Ministry.objects.filter(name__iexact=name).exclude(pk=org.pk).exists():
-                    org.name = name
-                org.primary_color = color
-                org.signatory_title = request.POST.get("signatory_title", "").strip()[:150]
-                org.contact_info = request.POST.get("contact_info", "").strip()[:200]
-                org.is_active = request.POST.get("is_active") == "on"
-                if logo:
-                    org.logo = logo
-                org.save()
-                from .paper import set_org_prefix
-                set_org_prefix(request.user, org.pk, request.POST.get("serial_prefix", ""), request.META.get("REMOTE_ADDR"))
-                _audit(request, "organisation_updated", detail=org.name)
-                messages.success(request, "Saved.")
+            org = _save_organisation(request)
         except ValueError as exc:
             messages.error(request, str(exc))
-        return redirect("portal:organisations")
-    from ministries.groups import current_section
-    orgs = Ministry.objects.order_by("name")
-    section = current_section.get()
+        else:
+            from ministries.groups import local_slugs
+            local_slugs(force=True)
+            messages.success(request, f"{org.name} created. Add its staff on the Staff page, and its document types under Design.")
+            return redirect("portal:organisations")
+    p = request.POST
+    return render(request, "portal/organisation_form.html", {
+        "creating": True, "kind": p.get("kind", ""), "f": {
+            "name": p.get("name", ""), "signatory_title": p.get("signatory_title", ""),
+            "contact_info": p.get("contact_info", ""), "serial_prefix": p.get("serial_prefix", ""),
+            "primary_color": p.get("primary_color") or "#1f4fb5"}})
+
+
+@staff_required
+def organisation_edit(request, pk):
+    if not request.user.is_superuser:
+        raise PermissionDenied
     from .paper import org_prefixes
-    prefixes = org_prefixes(force=True)
-    rows = [{"o": o, "prefix": prefixes.get(o.pk, ""),
-             "group": "Local Government" if group_of(o.slug) == LOCAL else "Ministry"} for o in orgs
-            if section == "all" or group_of(o.slug) == section]
-    return render(request, "portal/organisations.html", {"rows": rows})
+    org = get_object_or_404(Ministry, pk=pk)
+    if request.method == "POST":
+        try:
+            _save_organisation(request, org)
+            messages.success(request, "Saved.")
+            return redirect("portal:organisations")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("portal:organisation_edit", pk=pk)
+    return render(request, "portal/organisation_form.html", {
+        "creating": False, "org": org, "f": {
+            "name": org.name, "signatory_title": org.signatory_title, "contact_info": org.contact_info,
+            "serial_prefix": org_prefixes(force=True).get(org.pk, ""), "primary_color": org.primary_color}})
 
 
 @staff_required

@@ -4,43 +4,71 @@
 <h1>Documents</h1>
 <form method="get" class="card">
   <div class="row">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search by holder name" style="flex:1;min-width:160px">
-    <select name="status" style="width:auto">
+    <input type="search" name="q" value="{{ q }}" placeholder="Name, certificate number, short code or phone" aria-label="Search" style="flex:1;min-width:200px">
+    <select name="status" aria-label="Status" style="width:auto">
       <option value="">All statuses</option>
       <option value="draft" {% if status == "draft" %}selected{% endif %}>Awaiting approval</option>
       <option value="active" {% if status == "active" %}selected{% endif %}>Valid</option>
+      <option value="expiring" {% if status == "expiring" %}selected{% endif %}>Expiring in 30 days</option>
       <option value="expired" {% if status == "expired" %}selected{% endif %}>Expired</option>
       <option value="revoked" {% if status == "revoked" %}selected{% endif %}>Revoked</option>
       <option value="superseded" {% if status == "superseded" %}selected{% endif %}>Replaced</option>
     </select>
-    <button class="btn">Filter</button>
+    <button class="btn">Search</button>
+    {% if filtered %}<a class="btn alt" href="{% url 'portal:doc_list' %}">Clear</a>{% endif %}
   </div>
+  <details style="margin-top:10px" {% if narrowed %}open{% endif %}><summary class="mute" style="cursor:pointer">More filters</summary>
+    <div class="filters">
+      {% if many_orgs %}<div><label for="f_org">Organisation</label><select name="org" id="f_org"><option value="">All</option>
+        {% for o in orgs %}<option value="{{ o.pk }}" {% if org == o.pk|stringformat:"d" %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></div>{% endif %}
+      <div><label for="f_type">Document type</label><select name="type" id="f_type"><option value="">All</option>
+        {% for t in types %}<option value="{{ t.pk }}" {% if type == t.pk|stringformat:"d" %}selected{% endif %}>{{ t.name }}{% if many_orgs %} ({{ t.ministry.name }}){% endif %}</option>{% endfor %}</select></div>
+      <div><label for="f_from">Created from</label><input type="date" name="from" id="f_from" value="{{ date_from }}"></div>
+      <div><label for="f_to">Created to</label><input type="date" name="to" id="f_to" value="{{ date_to }}"></div>
+    </div>
+  </details>
 </form>
-<form method="post" action="{% url 'portal:doc_bulk' %}">{% csrf_token %}
+<p class="mute"><span>{{ page.paginator.count }}</span> <span>documents found</span></p>
+<form method="post" action="{% url 'portal:doc_bulk' %}" id="bulkform">{% csrf_token %}
 <div class="card scroll"><table>
-  <tr><th></th><th>Holder</th><th>Type</th><th>Ministry</th><th>Status</th><th>Expires</th></tr>
+  <tr><th style="width:36px"><input type="checkbox" id="all" aria-label="Select all on this page" title="Select all on this page"></th><th>Holder</th><th>Type</th>{% if many_orgs %}<th class="wide">Organisation</th>{% endif %}<th>Status</th><th>Expires</th></tr>
   {% for d in page %}
   <tr>
-    <td><input type="checkbox" name="ids" value="{{ d.pk }}"></td>
-    <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a></td>
-    <td>{{ d.doc_type.name }}</td><td>{{ d.ministry.name }}</td>
-    <td><span class="badge {{ d.effective_status }}">{% if d.effective_status == "NOT_ISSUED" %}AWAITING APPROVAL{% else %}{{ d.effective_status }}{% endif %}</span></td>
-    <td>{{ d.expires_at|date:"j M Y"|default:"-" }}</td>
+    <td><input type="checkbox" name="ids" value="{{ d.pk }}" aria-label="Select {{ d.holder_name }}"></td>
+    <td><a href="{% url 'portal:doc_detail' d.pk %}">{{ d.holder_name }}</a>{% if d.data.registration_no %}<br><span class="mute">{{ d.data.registration_no }}</span>{% endif %}</td>
+    <td>{{ d.doc_type.name }}</td>{% if many_orgs %}<td class="wide">{{ d.ministry.name }}</td>{% endif %}
+    <td><span class="badge {{ d.effective_status }}">{{ d.status_label }}</span></td>
+    <td style="white-space:nowrap">{{ d.expires_at|date:"j M Y"|default:"-" }}</td>
   </tr>
   {% empty %}<tr><td colspan="6" class="mute">No documents found.</td></tr>{% endfor %}
 </table></div>
-<div class="row" style="margin-bottom:12px">
-  <button class="btn" name="action" value="approve" onclick="return confirm('Approve and issue all selected drafts?')">Approve selected</button>
+<div class="bulk row" id="bulk">
+  <span id="picked" style="font-weight:600"><span id="count">0</span> <span>selected</span></span>
+  {% if can_approve %}<button class="btn" name="action" value="approve" onclick="return confirm('Approve and issue all selected drafts?')">Approve selected</button>{% endif %}
   <button class="btn alt" name="action" value="download">Download selected (zip)</button>
-  <button class="btn alt" name="action" value="sheet">Print card sheet (A4)</button>
-  <button class="btn alt" name="action" value="labels">Print QR stickers (A4)</button>
-  <button class="btn alt" name="action" value="print_a4">Print certificates (A4)</button>
-  <button class="btn alt" name="action" value="print_a5">Print certificates (A5)</button>
+  <details class="more up"><summary class="btn alt">Print</summary><div>
+    <button class="btn alt" name="action" value="print_a4">Print certificates (A4)</button>
+    <button class="btn alt" name="action" value="print_a5">Print certificates (A5)</button>
+    <button class="btn alt" name="action" value="sheet">Print card sheet (A4)</button>
+    <button class="btn alt" name="action" value="labels">Print QR stickers (A4)</button>
+  </div></details>
 </div>
 </form>
-<div class="row">
+{% if page.paginator.num_pages > 1 %}<div class="row">
   {% if page.has_previous %}<a class="btn alt" href="?{{ qs }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
   <span class="mute">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
   {% if page.has_next %}<a class="btn alt" href="?{{ qs }}&page={{ page.next_page_number }}">Next</a>{% endif %}
-</div>
+</div>{% endif %}
+<script>(function(){
+  var form=document.getElementById('bulkform'),all=document.getElementById('all'),bar=document.getElementById('bulk'),
+      boxes=[].slice.call(form.querySelectorAll('input[name=ids]'));
+  function show(){
+    var n=boxes.filter(function(b){return b.checked}).length;
+    bar.hidden=!n;document.getElementById('count').textContent=n;
+    all.checked=n>0&&n===boxes.length;all.indeterminate=n>0&&n<boxes.length;all.disabled=!boxes.length;
+  }
+  all.addEventListener('change',function(){boxes.forEach(function(b){b.checked=all.checked});show()});
+  boxes.forEach(function(b){b.addEventListener('change',show)});
+  window.addEventListener('pageshow',show);show();
+})();</script>
 {% endblock %}
