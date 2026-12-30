@@ -100,6 +100,7 @@ class Command(BaseCommand):
                 users[(slug, role)] = user
                 self.stdout.write(f"  {username}  /  {password}")
             for spec in TYPES[slug]:
+                spec = {**spec, "layout_config": {"field_order": list(spec["fields_schema"])}}
                 DocumentType.objects.create(ministry=ministry, **spec)
 
         self.stdout.write("\n=== DEMO DOCUMENTS ===")

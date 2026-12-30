@@ -1,5 +1,5 @@
 from .access import all_ministry_ids, ministry_ids
-from .menu import build_menu
+from .menu import account_card, build_menu
 from .middleware import required_for
 from .models import TotpDevice
 
@@ -16,7 +16,7 @@ def nav(request):
     match = getattr(request, "resolver_match", None)
     ctx = {"is_ministry_admin": is_admin, "menu": build_menu(
         match.url_name if match else "", issuer=bool(all_ministry_ids(user, "issuer")), admin=is_admin,
-        superuser=user.is_superuser)}
+        superuser=user.is_superuser), "me": account_card(user, match.url_name if match else "")}
     if is_admin:
         from django.core.cache import cache
         from ministries.groups import current_section

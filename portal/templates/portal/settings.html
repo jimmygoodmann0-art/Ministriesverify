@@ -1,0 +1,25 @@
+{% extends "portal/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="head"><h1>Settings</h1><a class="btn alt" href="{% url 'portal:profile' %}">Profile</a></div>
+<div class="card"><h2>Display</h2>
+  <div class="set"><div><b>Language</b></div>
+    <div class="seg" role="group" aria-label="Language"><a href="?plang=en" {% if plang != "so" %}aria-current="true"{% endif %} lang="en">English</a><a href="?plang=so" {% if plang == "so" %}aria-current="true"{% endif %} lang="so">Soomaali</a></div></div>
+  <div class="set"><div><b>Colour theme</b></div>
+    <div class="seg" role="group" aria-label="Colour theme"><button type="button" data-mode="light" aria-pressed="false">Light</button><button type="button" data-mode="dark" aria-pressed="false">Dark</button><button type="button" data-mode="system" aria-pressed="false">Same as device</button></div></div>
+  <div class="set"><div><b>Side menu</b></div>
+    <div class="seg" role="group" aria-label="Side menu"><button type="button" data-mini="0">Full</button><button type="button" data-mini="1">Icons only</button></div></div>
+  <p class="mute" style="margin-bottom:0">These are remembered in this browser only.</p>
+</div>
+<div class="card"><h2>Security</h2>
+  <div class="set"><div><b>Password</b></div><a class="btn alt" href="{% url 'portal:password_change' %}">Change password</a></div>
+  <div class="set"><div><b>Two-factor login</b> {% if mfa %}<span class="badge VALID">On</span>{% else %}<span class="badge NOT_ISSUED">Not set</span>{% endif %}
+      <div class="mute">A code from your phone, asked for when you sign in.</div></div>
+    <a class="btn {% if mfa %}alt{% endif %}" href="{% url 'portal:twofa_setup' %}">{% if mfa %}Manage{% else %}Turn on{% endif %}</a></div>
+  <div class="set"><div><b>Automatic sign-out</b><div class="mute">Set for everyone by the system.</div></div><span><span>{{ idle_minutes }}</span> <span>minutes without activity</span></span></div>
+</div>
+<script>(function(){var r=document.documentElement.classList,b=document.querySelectorAll('[data-mini]');
+function show(){b.forEach(function(x){x.setAttribute('aria-pressed',(x.dataset.mini==='1')===r.contains('mini'))})}
+b.forEach(function(x){x.onclick=function(){r.toggle('mini',x.dataset.mini==='1');try{localStorage.setItem('mini',x.dataset.mini)}catch(e){}show()}});
+document.querySelector('.burger').addEventListener('click',show);show()})();</script>
+{% endblock %}

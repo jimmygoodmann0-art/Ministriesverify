@@ -45,6 +45,6 @@ def _readable(value):
 def labelled_items(doc, skip=()):
     """[(label, value)] for a document's data, in the order the form asks for them."""
     data = doc.data or {}
-    order = [k for k in (doc.doc_type.fields_schema or {}) if k in data]
+    order = [k for k in doc.doc_type.ordered_fields if k in data]
     order += [k for k in data if k not in order]
     return [(field_label(doc.doc_type, k), _readable(data[k])) for k in order if k not in HIDDEN and k not in skip]

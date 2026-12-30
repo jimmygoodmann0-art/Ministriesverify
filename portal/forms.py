@@ -31,7 +31,7 @@ class DocumentForm(forms.Form):
             self.fields["issue_now"] = forms.BooleanField(
                 required=False, initial=True, label="Issue immediately (super admin, no approval needed)")
         self.extra_keys = []
-        for key, spec in (doc_type.fields_schema or {}).items():
+        for key, spec in doc_type.ordered_fields.items():
             if isinstance(spec, dict):
                 kind, label, required = spec.get("type", "text"), spec.get("label"), spec.get("required", True)
             else:
@@ -140,7 +140,7 @@ class DesignForm(forms.Form):
     def _offer(self, name, doc_type, chosen, chosen_first=False):
         """Tick boxes for the document type's fields, plus any already chosen that are no longer in its form."""
         from documents.labels import field_label
-        keys = list(doc_type.fields_schema or {})
+        keys = list(doc_type.ordered_fields)
         keys += [k for k in chosen if k not in keys]
         if chosen_first:
             keys = chosen + [k for k in keys if k not in chosen]

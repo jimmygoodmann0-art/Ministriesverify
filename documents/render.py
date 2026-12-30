@@ -43,7 +43,7 @@ DEFAULT_CFG = {
     "show_dates": True,
     "back_text": "",             # blank = default scan instructions
     # letter
-    "letter_subtitle": "Puntland State of Somalia",
+    "letter_subtitle": "Puntland",
     "show_photo": True,
     "signature_label": "",       # blank = ministry signatory title
     "font_size": 11,
@@ -55,8 +55,8 @@ DEFAULT_CFG = {
     "title_so": "",              # blank = document type name
     "title_en": "",
     "rows": [],                  # [[label, data_key], ...]; key "@name" = holder name; blank = birth-certificate rows
-    "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
-    "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
+    "stamp_top": "DOWLADDA PUNTLAND",
+    "stamp_bottom": "PUNTLAND GOVERNMENT",
     "emblem": "",                # asset in documents/assets/ used as header emblem + watermark; blank = ministry logo
     "issue_place": "",           # printed beside the QR with the issue date; blank = hidden
     "cert_photo": False,         # certificate style: print the holder photo (if one was uploaded) in the details panel
@@ -252,7 +252,7 @@ def _card_front(c, doc, k):
     c.drawString(x, y, doc.holder_name[:30])
     y -= 5 * mm
     data = doc.data or {}
-    wanted = [s.strip() for s in k["front_fields"].split(",") if s.strip()] or list(data)[:4]
+    wanted = [s.strip() for s in k["front_fields"].split(",") if s.strip()] or [f for f in doc.doc_type.ordered_fields if f in data][:4]
     c.setFont("Helvetica", 6.5)
     for key in [w for w in wanted if w in data][:5]:
         c.setFillColor(HexColor("#555555"))
@@ -520,8 +520,8 @@ def _certificate(c, doc, k):
         c.rect(band, band, W - 2 * band, H - 2 * band, stroke=1, fill=0)
 
     # header: Somali left, English right, logo centre
-    left = k["header_left"] or ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Dowladda Hoose ee", "Degmada Garowe"]
-    right = k["header_right"] or ["PUNTLAND STATE OF SOMALIA", "Garowe Local Government"]
+    left = k["header_left"] or ["DOWLADDA PUNTLAND", "Dowladda Hoose ee", "Degmada Garowe"]
+    right = k["header_right"] or ["PUNTLAND GOVERNMENT", "Garowe Local Government"]
     if emblem_file:
         c.drawImage(str(emblem_file), W / 2 - 31 * mm, H - 51 * mm, 62 * mm, 34 * mm,
                     preserveAspectRatio=True, anchor="c", mask="auto")
@@ -529,7 +529,7 @@ def _certificate(c, doc, k):
         _fit_image(c, logo, W / 2 - 17 * mm, H - 50 * mm, 34 * mm, 34 * mm)
     y = H - 24 * mm
     for i, line in enumerate(left):
-        bold = i < 2 and len(left) > 2
+        bold = i == 0 and len(left) > 1
         c.setFillColor(NAVY if bold else brand)
         c.setFont("Times-Bold" if bold else "Times-BoldItalic", 15 if bold else 11)
         c.drawString(18 * mm, y, line)

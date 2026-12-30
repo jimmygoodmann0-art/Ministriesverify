@@ -1,6 +1,7 @@
 {% extends "portal/base.html" %}
 {% block title %}Two-factor login{% endblock %}
 {% block content %}
+{% if not locked %}<p class="mute"><a href="{% url 'portal:settings' %}">Settings</a></p>{% endif %}
 <h1>Two-factor login</h1>
 {% if enabled %}
 <div class="card">
