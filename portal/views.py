@@ -354,14 +354,14 @@ def import_template(request, type_id):
     resp = HttpResponse(content_type="text/csv; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="import-{dt.pk}.csv"'
     extra = ["issue_date", "expiry_date"] if request.GET.get("legacy") else []
-    csv.writer(resp).writerow(["holder_name", *(dt.fields_schema or {}).keys(), "external_ref", *extra])
+    csv.writer(resp).writerow(["holder_name", *dt.ordered_fields, "external_ref", *extra])
     return resp
 
 
 @staff_required
 def doc_import(request, type_id):
     dt = get_object_or_404(_issuer_types(request.user), pk=type_id)
-    keys = list((dt.fields_schema or {}).keys())
+    keys = list(dt.ordered_fields)
     legacy = request.POST.get("legacy") == "1"
     ctx = {"doc_type": dt, "columns": ["holder_name", *keys, "external_ref"]}
     if request.method != "POST" or "file" not in request.FILES:
@@ -1553,6 +1553,54 @@ def staff_edit(request, pk):
 def ping(request):
     """Keeps the session alive when the person clicks "Stay signed in" (the request itself renews the idle timer)."""
     return HttpResponse(status=204)
+
+
+# ---------------------------------------------------------------- the signed-in person's own profile and settings
+def _device_name(agent):
+    """"Chrome on Windows" from a browser's user-agent text; good enough to recognise your own sign-ins."""
+    browser = next((name for mark, name in (("Edg", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser", "Samsung Internet"),
+                                            ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+                    if mark in agent), "")
+    system = next((name for mark, name in (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+                                           ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux"))
+                   if mark in agent), "")
+    return ", ".join(p for p in (browser, system) if p) or "-"
+
+
+@staff_required
+def profile(request):
+    user = request.user
+    can_rename = user.is_superuser  # approvers' names are shown on certificates, so other staff ask an admin
+    typed = {"first_name": user.first_name, "last_name": user.last_name, "email": user.email}
+    if request.method == "POST":
+        typed["email"] = request.POST.get("email", "").strip()[:254]
+        if can_rename:
+            typed["first_name"] = request.POST.get("first_name", "").strip()[:60]
+            typed["last_name"] = request.POST.get("last_name", "").strip()[:60]
+        try:
+            _clean_email(typed["email"])
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        else:
+            for field, value in typed.items():
+                setattr(user, field, value)
+            user.save(update_fields=list(typed))
+            _audit(request, "profile_changed", detail=user.get_username())
+            messages.success(request, "Saved.")
+            return redirect("portal:profile")
+    log = AuditLog.objects.filter(user=user, action__in=("login", "login_new_device")).order_by("-at", "-pk")[:8]
+    return render(request, "portal/profile.html", {
+        "typed": typed, "can_rename": can_rename,
+        "memberships": user.memberships.filter(ministry__is_active=True).select_related("ministry").order_by("ministry__name"),
+        "sign_ins": [{"at": a.at, "ip": a.ip, "device": _device_name(a.detail), "new": a.action == "login_new_device"}
+                     for a in log]})
+
+
+@staff_required
+def account_settings(request):
+    return render(request, "portal/settings.html", {
+        "plang": request.GET.get("plang") or request.COOKIES.get("plang", "en"),
+        "mfa": TotpDevice.objects.filter(user=request.user, confirmed=True).exists()})
 
 
 # ---------------------------------------------------------------- printing queue and lost paper register

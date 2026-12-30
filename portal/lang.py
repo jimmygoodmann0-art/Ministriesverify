@@ -71,7 +71,7 @@ SO = {
 # placeholders, titles and aria-labels use the same dictionary
 SO["Reason, if rejecting (the applicant will see it)"] = "Sababta haddii la diido (codsaduhu wuu arkayaa)"
 SO.update({  # menu groups, work list, search and edit pages (to be checked by a Somali speaker)
-    "Daily work": "Shaqada maalinlaha", "Administration": "Maamulka", "Help and account": "Caawimo iyo akoon",
+    "Daily work": "Shaqada maalinlaha", "Administration": "Maamulka", "Help": "Caawimo",
     "Printing queue": "Safka daabacaadda", "Public reports": "Warbixinnada dadweynaha", "Staff": "Shaqaalaha",
     "Organisations": "Hay'adaha", "Organisation": "Hay'adda", "Change password": "Beddel erayga sirta",
     "Public posters": "Boorarka dadweynaha", "Waiting for you": "Adiga ayay ku sugayaan",

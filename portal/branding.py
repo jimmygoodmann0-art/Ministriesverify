@@ -13,8 +13,8 @@ BRANDS = {
                "[data-theme=\"dark\"]{--nav:#0a2a1e;--nav-line:#16402f;--accent:#86efac;--util:#04150e}",
     },
     MINISTRIES: {
-        "key": MINISTRIES, "name": "Federal & State Ministries", "logo": "verify/puntland_arms.png",
-        "title": "Ministries - Document Registry & Verification Portal",
+        "key": MINISTRIES, "name": "Puntland Ministries", "logo": "verify/puntland_arms.png",
+        "title": "Puntland Ministries - Document Registry & Verification Portal",
         "css": ":root{--brand:#1f4fb5;--hover:#173e8f;--press:#112f6d;--nav:#12306b;--nav-line:#12306b;--accent:#1f4fb5;--util:#0a1a3d}"
                "[data-theme=\"dark\"]{--nav:#0c1d44;--nav-line:#1b3166;--accent:#93c5fd;--util:#060f26}",
     },

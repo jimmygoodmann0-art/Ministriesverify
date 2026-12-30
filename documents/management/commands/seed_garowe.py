@@ -21,22 +21,22 @@ SLUG = "garowe-local-government"
 AWQAAF_SLUG = "ministry-of-endowments"
 LOGO = Path(__file__).resolve().parents[3] / "ministries" / "seed_assets" / "garowe_logo.png"
 OLD_SIGNATORY = "Diiwaangeliyaha Dhalashada / Civil Registrar"  # default of the first seed version
-SEED_VERSION = 6
+SEED_VERSION = 7
 
 HEADER = {
     "style": "certificate",
     "show_photo": False,
     "emblem": "puntland_arms",
-    "header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda Arrimaha Gudaha", "Iyo Federaalka"],
-    "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry of Interior", "and Federal Affairs"],
-    "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
-    "stamp_bottom": "PUNTLAND STATE OF SOMALIA",
+    "header_left": ["DOWLADDA PUNTLAND", "Wasaaradda Arrimaha Gudaha", "Iyo Federaalka"],
+    "header_right": ["PUNTLAND GOVERNMENT", "Ministry of Interior", "and Federal Affairs"],
+    "stamp_top": "DOWLADDA PUNTLAND",
+    "stamp_bottom": "PUNTLAND GOVERNMENT",
     "issue_place": "Garowe, Puntland",
 }
 
 HEADER_AWQAAF = {**HEADER,
-    "header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda Awqaafta iyo", "Arrimaha Diinta"],
-    "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry of Endowments", "and Religious Affairs"],
+    "header_left": ["DOWLADDA PUNTLAND", "Wasaaradda Awqaafta iyo", "Arrimaha Diinta"],
+    "header_right": ["PUNTLAND GOVERNMENT", "Ministry of Endowments", "and Religious Affairs"],
 }
 
 # Optional on every type: kept on the record, never printed unless a row asks for it.
@@ -66,6 +66,7 @@ def _type(name, so, en, fields, rows, prefix, dup_keys, validity=None, header=No
     return dict(
         name=name, layout=layout, validity_days=validity, fields_schema=fields,
         layout_config={**base, **(extra or {}), "title_so": so, "title_en": en, "rows": rows,
+                       "field_order": list(fields),
                        "auto_number": {"key": "registration_no", "prefix": prefix},
                        "duplicate_keys": dup_keys, "public_apply": apply, "seed_version": version})
 

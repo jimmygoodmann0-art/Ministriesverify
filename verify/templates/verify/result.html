@@ -49,7 +49,7 @@
     <div class="paper {{ state }}">
       {% if state != "VALID" %}<div class="stampstate">{{ banner }}</div>{% endif %}
       <div class="c-head">
-        <div class="l">{% for line in cert.left %}{% if forloop.counter0 < 2 %}{{ line }}<br>{% else %}<i>{{ line }}</i>{% endif %}{% endfor %}</div>
+        <div class="l">{% for line in cert.left %}{% if forloop.first %}{{ line }}<br>{% else %}<i>{{ line }}</i>{% endif %}{% endfor %}</div>
         {% if cert.emblem %}<img src="{% static 'verify/'|add:cert.emblem|add:'.png' %}" alt="">{% elif doc.ministry.logo %}<img src="{{ doc.ministry.logo.url }}" alt="">{% else %}<span></span>{% endif %}
         <div class="r">{% for line in cert.right %}{% if forloop.first %}{{ line }}{% else %}<span>{{ line }}</span>{% endif %}{% endfor %}</div>
       </div>

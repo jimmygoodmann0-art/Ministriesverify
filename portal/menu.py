@@ -37,16 +37,13 @@ MENU = [
          "super", ()),
         ("health", "Health", "M3 12h4l3-8 4 16 3-8h4", "super", ()),
     ]),
-    ("Help and account", [
+    ("Help", [
         ("guide", "Help guide", "M12 17v.01M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z",
          "all", ()),
         ("posters", "Public posters", "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3", "all", ()),
-        ("password_change", "Change password",
-         "M7 14a4 4 0 1 1 3.9-5H22v3h-3v3h-3v-3h-5.1A4 4 0 0 1 7 14z", "all", ()),
-        ("twofa_setup", "Two-factor login", "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4", "all", ("twofa_codes",)),
     ]),
 ]
-FOLDED = ("Administration", "Help and account")  # closed until the person opens them or is on one of their pages
+FOLDED = ("Administration", "Help")  # closed until the person opens them or is on one of their pages
 
 
 def build_menu(current, *, issuer, admin, superuser):
@@ -61,3 +58,21 @@ def build_menu(current, *, issuer, admin, superuser):
             groups.append({"title": title, "items": items, "folds": title in FOLDED,
                            "open": any(i["on"] for i in items)})
     return groups
+
+
+ROLE_ORDER = (("admin", "Ministry admin"), ("approver", "Approver"), ("issuer", "Issuer"))
+
+
+def account_card(user, current):
+    """The signed-in person, for the foot of the side menu and the profile page."""
+    from .access import role_map
+    name = user.get_full_name().strip() or user.get_username()
+    words = [w for w in name.replace("_", " ").replace(".", " ").split() if w]
+    if user.is_superuser:
+        role = "Super admin"
+    else:
+        held = set().union(*role_map(user).values())
+        role = next((label for key, label in ROLE_ORDER if key in held), "")
+    return {"name": name, "initials": "".join(w[0] for w in (words[:1] + words[1:][-1:])).upper() or "?", "role": role,
+            "on": {"profile": "profile", "settings": "settings", "password_change": "settings",
+                   "twofa_setup": "settings", "twofa_codes": "settings"}.get(current, "")}

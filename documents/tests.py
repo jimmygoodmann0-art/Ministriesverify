@@ -92,3 +92,48 @@ class MigrationTests(TestCase):
     def test_every_model_change_has_a_migration(self):
         from django.core.management import call_command
         call_command("makemigrations", check=True, dry_run=True, verbosity=0)  # exits with an error if one is missing
+
+
+class PuntlandWordingTests(TestCase):
+    def test_old_wording_is_replaced_and_staff_wording_is_kept(self):
+        from importlib import import_module
+        reword = import_module("documents.migrations.0002_puntland_wording").reword
+        new = reword({"header_left": ["DOWLADDA PUNTLAND", "EE SOOMAALIYA", "Wasaaradda X"],
+                      "header_right": ["PUNTLAND STATE OF SOMALIA", "Ministry X"], "stamp_top": "DOWLADDA PUNTLAND EE SOOMAALIYA",
+                      "letter_subtitle": "Our own line", "rows": [["A", "dob"]]})
+        self.assertEqual(new, {"header_left": ["DOWLADDA PUNTLAND", "Wasaaradda X"],
+                               "header_right": ["PUNTLAND GOVERNMENT", "Ministry X"], "stamp_top": "DOWLADDA PUNTLAND",
+                               "letter_subtitle": "Our own line", "rows": [["A", "dob"]]})
+
+    def test_new_document_types_do_not_use_the_old_wording(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from .render import DEFAULT_CFG
+        call_command("seed_garowe", stdout=StringIO())
+        text = str(DEFAULT_CFG) + " ".join(str(c) for c in DocumentType.objects.values_list("layout_config", flat=True))
+        for old in ("SOMALIA", "SOOMAALIYA", "Somalia", "STATE OF"):
+            self.assertNotIn(old, text)
+
+
+class FieldOrderTests(TestCase):
+    def test_questions_follow_the_certificate_not_the_database(self):
+        ministry = Ministry.objects.create(name="M", slug="m")
+        scrambled = {k: "text" for k in ("dob", "sex", "fee_paid", "father_name", "place_of_birth")}
+        dt = DocumentType(ministry=ministry, name="T", fields_schema=scrambled, layout_config={
+            "rows": [["Name", "@name"], ["Born", "dob"], ["Place", "place_of_birth"], ["Sex", "sex"], ["Father", "father_name"]]})
+        self.assertEqual(list(dt.ordered_fields), ["dob", "place_of_birth", "sex", "father_name", "fee_paid"])
+        dt.layout_config["field_order"] = ["sex", "gone"]
+        self.assertEqual(list(dt.ordered_fields)[:2], ["sex", "dob"])
+        self.assertEqual(set(dt.ordered_fields), set(scrambled))
+
+    def test_seeded_birth_certificate_asks_in_order_after_an_upgrade(self):
+        from io import StringIO
+        from django.core.management import call_command
+        call_command("seed_garowe", stdout=StringIO())
+        dt = DocumentType.objects.get(name="Birth Certificate")
+        dt.layout_config = {k: v for k, v in dt.layout_config.items() if k != "field_order"} | {"seed_version": 6, "title_en": "Ours"}
+        dt.save()
+        call_command("seed_garowe", stdout=StringIO())
+        dt.refresh_from_db()
+        self.assertEqual(list(dt.ordered_fields)[:5], ["dob", "place_of_birth", "sex", "father_name", "mother_name"])
+        self.assertEqual(dt.layout_config["title_en"], "Ours")  # what staff changed is kept

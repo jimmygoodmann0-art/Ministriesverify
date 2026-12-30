@@ -120,6 +120,18 @@ MORE = {
     "Every create, approve, revoke, download, print and sign-in action with who did it and when. Blank dates mean the last 30 days.":
         "Samayn, ansixin, joojin, soo dejin, daabacaad iyo gelitaan kasta, cidda samaysay iyo goorta. Taariikh madhan waa 30-kii maalmood ee la soo dhaafay.",
     "Nothing needs attention.": "Wax fiiro u baahan ma jiraan.",
+    # profile and settings
+    "Profile": "Xogtayda", "Settings": "Dejinta", "Your details": "Faahfaahintaada", "What you can do": "Waxa aad qaban karto",
+    "Super admin": "Maamulaha sare", "Your recent sign-ins": "Gelitaannadaadii u dambeeyay", "When": "Goorta", "Device": "Qalabka",
+    "Address": "Cinwaanka", "New device": "Qalab cusub",
+    "If you do not recognise one, change your password and tell an admin.": "Haddii aad mid garan weydo, beddel erayga sirta oo u sheeg maamulaha.",
+    "Your name appears on the documents you approve, so an admin changes it for you.":
+        "Magacaagu wuxuu ka muuqdaa dukumeentiyada aad ansixiso, markaa maamulaha ayaa kuu beddelaya.",
+    "Display": "Muuqaalka", "Language": "Luqadda", "Same as device": "Sida qalabka", "Side menu": "Liiska dhinaca", "Full": "Buuxa",
+    "Icons only": "Astaamo keliya", "These are remembered in this browser only.": "Kuwan waxaa lagu xasuustaa browser-kan oo keliya.",
+    "A code from your phone, asked for when you sign in.": "Koodh taleefankaaga ka yimaada oo la weydiiyo marka aad geleyso.",
+    "Manage": "Maamul", "Turn on": "Shid", "Automatic sign-out": "Ka saarid otomaatig ah", "Set for everyone by the system.": "Nidaamka ayaa dadka oo dhan u dejiyay.",
+    "minutes without activity": "daqiiqo oo aan waxba la qaban",
     # design
     "Card and letter design": "Naqshadda kaarka iyo waraaqda", "Layout": "Qaabka", "ID card": "Kaarka aqoonsiga", "Letter": "Waraaq",
     "Edit design": "Wax ka beddel naqshadda", "Import background": "Soo geli sawirka gadaasha",

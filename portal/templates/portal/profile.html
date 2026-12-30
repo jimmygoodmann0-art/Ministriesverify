@@ -1,0 +1,27 @@
+{% extends "portal/base.html" %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<div class="head"><h1>Profile</h1><a class="btn alt" href="{% url 'portal:settings' %}">Settings</a></div>
+<div class="card row" style="gap:18px"><span class="avatar big" aria-hidden="true">{{ me.initials }}</span>
+  <div><h2 style="margin:0">{{ me.name }}</h2><div class="mute">{{ user.get_username }}</div>
+    <div class="mute"><span>Last sign-in</span>: {{ user.last_login|date:"j M Y H:i"|default:"-" }}</div></div></div>
+<form method="post" class="card">{% csrf_token %}<h2>Your details</h2>
+  <div class="fields">
+    {% if can_rename %}
+    <div><label for="first_name">First name</label><input type="text" id="first_name" name="first_name" value="{{ typed.first_name }}" maxlength="60" autocomplete="given-name"></div>
+    <div><label for="last_name">Last name</label><input type="text" id="last_name" name="last_name" value="{{ typed.last_name }}" maxlength="60" autocomplete="family-name"></div>
+    {% endif %}
+    <div><label for="email">E-mail (optional)</label><input type="email" id="email" name="email" value="{{ typed.email }}" maxlength="254" autocomplete="email"></div>
+  </div>
+  {% if not can_rename %}<p class="mute">Your name appears on the documents you approve, so an admin changes it for you.</p>{% endif %}
+  <p style="margin-bottom:0"><button class="btn">Save</button></p>
+</form>
+<div class="card"><h2>What you can do</h2>
+  {% if user.is_superuser %}<p style="margin:0"><b>Super admin</b> <span class="mute">All organisations</span></p>
+  {% else %}{% for m in memberships %}<p style="margin:0 0 6px"><b>{{ m.get_role_display }}</b> <span class="mute">{{ m.ministry.name }}</span></p>{% endfor %}{% endif %}</div>
+<div class="card"><h2>Your recent sign-ins</h2>
+  <p class="mute">If you do not recognise one, change your password and tell an admin.</p>
+  <div class="scroll"><table><tr><th>When</th><th>Device</th><th>Address</th></tr>
+  {% for s in sign_ins %}<tr><td>{{ s.at|date:"j M Y H:i" }}</td><td>{{ s.device }}{% if s.new %} <span class="badge NOT_ISSUED">New device</span>{% endif %}</td><td class="mute">{{ s.ip|default:"-" }}</td></tr>
+  {% empty %}<tr><td colspan="3" class="mute">Nothing yet.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

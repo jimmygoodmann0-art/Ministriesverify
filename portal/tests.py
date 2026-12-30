@@ -466,3 +466,45 @@ class EmptySystemTests(TestCase):
                 self.assertEqual(r.status_code, 403, name)
             else:
                 self.assertEqual(r.status_code, 200, name)
+
+
+class ProfileAndSettingsTests(TestCase):
+    def setUp(self):
+        org = Ministry.objects.create(name="Ministry of Health", slug="ministry-of-health")
+        self.user = User.objects.create_user("hodan.ali", password="x", first_name="Hodan", last_name="Ali")
+        Membership.objects.create(user=self.user, ministry=org, role="approver")
+        self.client.force_login(self.user)
+
+    def test_staff_see_their_profile_but_cannot_rename_themselves(self):
+        page = self.client.get("/portal/account/")
+        self.assertEqual((page.context["me"]["initials"], page.context["me"]["role"]), ("HA", "Approver"))
+        self.assertContains(page, "Ministry of Health")
+        self.client.post("/portal/account/", {"first_name": "Other", "email": "h@example.com", "is_superuser": "on"})
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.first_name, self.user.email, self.user.is_superuser), ("Hodan", "h@example.com", False))
+        self.assertContains(self.client.post("/portal/account/", {"email": "bad"}), "does not look right")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "h@example.com")
+
+    @override_settings(REQUIRE_2FA="off")
+    def test_super_admin_can_set_their_own_name(self):
+        root = User.objects.create_superuser("superadmin", password="x")
+        self.client.force_login(root)
+        self.assertEqual(self.client.get("/portal/").context["me"]["initials"], "S")
+        self.client.post("/portal/account/", {"first_name": "Ahmed", "last_name": "Nur", "email": ""})
+        root.refresh_from_db()
+        self.assertEqual(root.get_full_name(), "Ahmed Nur")
+
+    def test_sign_ins_are_only_your_own(self):
+        AuditLog.objects.create(user=self.user, action="login", detail="dev:1 Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537")
+        AuditLog.objects.create(user=None, action="login", detail="dev:2 Firefox/1 Linux")
+        devices = [s["device"] for s in self.client.get("/portal/account/").context["sign_ins"]]
+        self.assertIn("Chrome, Windows", devices)
+        self.assertNotIn("Firefox, Linux", devices)
+
+    def test_settings_page_and_menu(self):
+        page = self.client.get("/portal/account/settings/?plang=so")
+        self.assertContains(page, lang.SO["Side menu"])
+        self.assertNotContains(self.client.get("/portal/"), "Federal &amp; State")
+        self.client.logout()
+        self.assertEqual(self.client.get("/portal/account/").status_code, 302)

@@ -35,6 +35,18 @@ class DocumentType(models.Model):
     def __str__(self):
         return f"{self.ministry.name}: {self.name}"
 
+    @property
+    def ordered_fields(self) -> dict:
+        """fields_schema in the order people should be asked. PostgreSQL does not keep the order of a JSON object's
+        keys (it does for lists), so it comes from layout_config: "field_order", else the certificate's printed
+        rows or the card's front. Fields not mentioned there follow at the end."""
+        schema, config = self.fields_schema or {}, self.layout_config or {}
+        wanted = list(config.get("field_order") or [])
+        wanted += [row[1] for row in config.get("rows") or [] if len(row) == 2]
+        wanted += [k.strip() for k in str(config.get("front_fields") or "").split(",")]
+        keys = [k for k in dict.fromkeys(wanted) if k in schema]
+        return {k: schema[k] for k in [*keys, *(k for k in schema if k not in keys)]}
+
 
 class Document(models.Model):
     class Status(models.TextChoices):
