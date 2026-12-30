@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Creates migration files for new or changed models and keeps them in the project folder.
+# For developers: run after changing a models.py, then commit the new files in the migrations/ folders.
+# Not part of a deployment; deploys only apply the migrations that are in the repository.
 # Safe to run any time: prints "No changes detected" when nothing is new.
 source "$(dirname "$0")/_common.sh"
 need_env

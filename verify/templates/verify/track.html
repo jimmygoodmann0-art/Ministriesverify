@@ -1,19 +1,30 @@
 {% extends "verify/base.html" %}
 {% block content %}
+<style>.way{list-style:none;margin:18px 0;padding:0;display:flex}.way li{flex:1;text-align:center;font-size:.85rem;color:var(--mute);position:relative;padding-top:38px}
+.way li::before{content:attr(data-n);position:absolute;top:0;left:50%;transform:translateX(-50%);width:28px;height:28px;line-height:26px;box-sizing:border-box;border-radius:50%;border:1px solid var(--field);background:var(--card);z-index:1;font-weight:700}
+.way li+li::after{content:"";position:absolute;top:13px;right:50%;width:100%;border-top:2px solid var(--line)}
+.way li.done::before{content:"\2713";background:#166534;border-color:#166534;color:#fff}.way li.done+li::after{border-color:#166534}
+.way li.now{color:var(--ink);font-weight:700}.way li.now::before{border:2px solid var(--accent);line-height:24px}</style>
 <div class="card"><div class="body">
-  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Raadi codsigaaga{% else %}Track your application{% endif %}</h1>
+  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}La soco codsigaaga{% else %}Track your application{% endif %}</h1>
   <form method="get">
-    <input type="text" name="code" value="{{ code }}" placeholder="APP-XXXXXXXX" autocomplete="off" required>
+    <label for="code" style="font-size:.9rem">{% if lang == "so" %}Lambarka la socodka{% else %}Tracking number{% endif %}</label>
+    <input type="text" id="code" name="code" value="{{ code }}" placeholder="APP-XXXXXXXX" maxlength="40" autocomplete="off" autocapitalize="characters" required>
     <button>{% if lang == "so" %}Raadi{% else %}Check{% endif %}</button>
   </form>
-  {% if state == "notfound" %}<p class="err">{% if lang == "so" %}Lambarkan lama helin. Hubi inuu sax yahay.{% else %}We could not find that number. Check it and try again.{% endif %}</p>
+  {% if state == "notfound" %}<p class="err" role="alert">{% if lang == "so" %}Lambarkan lama helin. Hubi inuu sax yahay.{% else %}We could not find that number. Check it and try again.{% endif %}</p>
   {% elif state %}
-    <p><strong>{{ doc.doc_type.name }}</strong> · {{ doc.ministry.name }}</p>
-    {% if state == "received" %}<p>{% if lang == "so" %}La helay. Xafiisku wali ma hubin.{% else %}Received. The office has not checked it yet.{% endif %}</p>
-    {% elif state == "preparing" %}<p>{% if lang == "so" %}La aqbalay. Waa la diyaarinayaa.{% else %}Accepted. The document is being prepared.{% endif %}</p>
+    <p style="margin-top:22px"><strong>{% if lang == "so" and doc.doc_type.layout_config.title_so %}{{ doc.doc_type.layout_config.title_so }}{% else %}{{ doc.doc_type.name }}{% endif %}</strong> · {{ doc.ministry.name }}</p>
+    {% if progress %}<ol class="way">
+      <li data-n="1" class="{% if progress > 1 %}done{% else %}now{% endif %}" {% if progress == 1 %}aria-current="step"{% endif %}>{% if lang == "so" %}La helay{% else %}Received{% endif %}</li>
+      <li data-n="2" class="{% if progress > 2 %}done{% elif progress == 2 %}now{% endif %}" {% if progress == 2 %}aria-current="step"{% endif %}>{% if lang == "so" %}La diyaarinayo{% else %}Preparing{% endif %}</li>
+      <li data-n="3" class="{% if progress == 3 %}done{% endif %}" {% if progress == 3 %}aria-current="step"{% endif %}>{% if lang == "so" %}Diyaar{% else %}Ready{% endif %}</li></ol>{% endif %}
+    {% if state == "received" %}<p>{% if lang == "so" %}Xafiisku wali ma hubin codsigaaga. La tag aqoonsigaaga iyo warqadaha lagu weydiiyo.{% else %}The office has not checked it yet. Bring your ID and the papers it asks for.{% endif %}</p>
+    {% elif state == "preparing" %}<p>{% if lang == "so" %}Codsigaaga waa la aqbalay. Dukumeentiga waa la diyaarinayaa.{% else %}Your application was accepted. The document is being prepared.{% endif %}</p>
     {% elif state == "ready" %}<p><strong>{% if lang == "so" %}Waa diyaar. Kaalay xafiiska adigoo wata aqoonsigaaga.{% else %}Ready. Collect it at the office and bring your ID.{% endif %}</strong></p>
-    {% elif state == "rejected" %}<p class="err"><strong>{% if lang == "so" %}Lama aqbalin.{% else %}Not accepted.{% endif %}</strong> {{ note }}</p>
+    {% elif state == "rejected" %}<p class="err"><strong>{% if lang == "so" %}Lama aqbalin.{% else %}Not accepted.{% endif %}</strong> {{ note }}</p><p><a class="link" href="{% url 'apply_home' %}">{% if lang == "so" %}Codsi cusub samee{% else %}Make a new application{% endif %}</a></p>
     {% elif state == "cancelled" %}<p class="err">{% if lang == "so" %}Dukumeentigan waa la joojiyay. La xiriir xafiiska.{% else %}This document was cancelled. Contact the office.{% endif %}</p>{% endif %}
+    {% if doc.ministry.contact_info %}<p class="note">{{ t.contact }}: {{ doc.ministry.contact_info }}</p>{% endif %}
   {% endif %}
 </div></div>
 {% endblock %}

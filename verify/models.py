@@ -12,6 +12,11 @@ class ScanLog(models.Model):
         NOT_FOUND = "NOT_FOUND"
         BAD_SIGNATURE = "BAD_SIGNATURE"
 
+    @property
+    def result_label(self):
+        from documents.labels import status_label
+        return status_label(self.result)
+
     document = models.ForeignKey(Document, null=True, blank=True, on_delete=models.SET_NULL, related_name="scans")
     result = models.CharField(max_length=15, choices=Result.choices)
     scanned_at = models.DateTimeField(auto_now_add=True)

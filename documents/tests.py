@@ -86,3 +86,9 @@ class PaymentTests(TestCase):
         d = Document.objects.create(ministry=ministry, doc_type=dt, holder_name="A", created_by=maker,
                                     data={"fee_paid": "5", "payment_method": "Zaad", "payment_ref": "T1"})
         self.assertTrue(build_receipt_pdf(d).startswith(b"%PDF"))
+
+
+class MigrationTests(TestCase):
+    def test_every_model_change_has_a_migration(self):
+        from django.core.management import call_command
+        call_command("makemigrations", check=True, dry_run=True, verbosity=0)  # exits with an error if one is missing

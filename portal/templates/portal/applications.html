@@ -4,12 +4,12 @@
 <h1>Online applications</h1>
 <p class="mute">Applications sent by the public. Check them against the papers the applicant brings, then accept or reject.
   Accepted applications become normal drafts, and a different person approves them.</p>
-{% for d, dups in rows %}
+{% for d, items, dups in rows %}
 <div class="card">
   <h2>{{ d.holder_name }} <span class="mute">· {{ d.doc_type.name }} · {{ d.ministry.name }}</span></h2>
   <dl>
     <dt>Tracking number</dt><dd><code>{{ d.data.tracking_no }}</code></dd>
-    {% for k, v in d.data.items %}{% if k != "tracking_no" and k != "online_application" %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endif %}{% endfor %}
+    {% for label, value in items %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     <dt>Received</dt><dd>{{ d.created_at|date:"j M Y H:i" }}</dd>
   </dl>
   {% if dups %}<p class="err"><strong>Possible duplicate:</strong>

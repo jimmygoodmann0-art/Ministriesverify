@@ -1,0 +1,75 @@
+# Runs on every pull request and on main: all tests, then the real startup script, on PostgreSQL like the live site.
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgresql:
+    name: Tests on PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: verify
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:   # throwaway values for this check only
+      DATABASE_URL: postgres://postgres:ci-only@localhost:5432/verify
+      DJANGO_SECRET_KEY: ci-only
+      VERIFY_SIGNING_KEY: ci-only-0123456789-0123456789-0123456789
+      VERIFY_BASE_URL: http://localhost:8000
+      FILE_STORAGE: database
+      DEBUG: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Every model change has a migration
+        run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py collectstatic --noinput
+      - name: Tests
+        run: python manage.py test
+      - name: First start on an empty database, with demo data
+        env:
+          SEED_DEMO: "1"
+          DEMO_PASSWORD: ci-only-password
+        run: sh entrypoint.sh echo started
+      - name: Restart, then open the main pages
+        env:
+          REQUIRE_2FA: "off"
+        run: |
+          sh entrypoint.sh gunicorn config.wsgi:application --bind 127.0.0.1:8000 --daemon
+          for i in $(seq 30); do curl -fs http://127.0.0.1:8000/healthz/db > /dev/null && break; sleep 1; done
+          for page in healthz/db "" apply/ track/ stats/ scan/ portal/login/; do
+            echo "/$page"; curl -fsS -o /dev/null "http://127.0.0.1:8000/$page"
+          done
+          python - <<'PY'
+          import re, urllib.parse, urllib.request as r
+          from http.cookiejar import CookieJar
+          base = "http://127.0.0.1:8000/portal/"
+          web = r.build_opener(r.HTTPCookieProcessor(CookieJar()))
+          token = re.search(r'csrfmiddlewaretoken" value="([^"]+)', web.open(base + "login/").read().decode())[1]
+          form = {"csrfmiddlewaretoken": token, "username": "interior_admin", "password": "ci-only-password"}
+          page = web.open(base + "login/", urllib.parse.urlencode(form).encode())
+          assert page.url == base, page.url
+          for path in ("", "documents/?q=PL-100231", "documents/?q=0907123456&from=2026-01-01", "print-queue/",
+                       "registry/", "analytics/", "expiring/", "alerts/", "staff/", "security/"):
+              html = web.open(base + path).read().decode()
+              print(200, "/portal/" + path)
+              if "PL-100231" in path:
+                  assert "Axmed Cali Maxamed" in html
+          PY

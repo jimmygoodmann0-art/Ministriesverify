@@ -1,10 +1,22 @@
 {% extends "verify/base.html" %}
 {% block content %}
 <div class="card"><div class="body" style="text-align:center">
-  <h1 style="font-size:1.3rem;margin-top:0">{% if lang == "so" %}Codsigaaga waa la helay{% else %}Application received{% endif %}</h1>
-  <p>{% if lang == "so" %}Lambarkaaga la socodka:{% else %}Your tracking number:{% endif %}</p>
-  <p style="font-size:1.8rem;font-weight:700;letter-spacing:.06em">{{ tracking }}</p>
-  <p class="note">{% if lang == "so" %}Kaydso lambarkan. Isticmaal si aad u aragto xaaladda codsigaaga.{% else %}Save this number. Use it to see where your application is.{% endif %}</p>
+  <h1 style="font-size:1.3rem;margin-top:0">&#10003; {% if lang == "so" %}Codsigaaga waa la helay{% else %}Application received{% endif %}</h1>
+  <p style="margin-bottom:4px">{% if lang == "so" %}Lambarkaaga la socodka:{% else %}Your tracking number:{% endif %}</p>
+  <p id="num" style="font-size:clamp(1.2rem,6vw,1.8rem);white-space:nowrap;font-weight:700;letter-spacing:.04em;margin:0;padding:12px;border:2px dashed var(--line);border-radius:8px;user-select:all">{{ tracking }}</p>
+  <button type="button" id="copy">{% if lang == "so" %}Koobbi garee lambarka{% else %}Copy the number{% endif %}</button>
+  <p class="note" role="status" id="copied"></p>
+  <ol style="text-align:left;padding-left:20px">
+    <li>{% if lang == "so" %}Kaydso lambarkan, ama sawir ka qaad shaashadda.{% else %}Save this number, or take a screenshot.{% endif %}</li>
+    <li>{% if lang == "so" %}Xafiiska la tag aqoonsigaaga iyo warqadaha lagu weydiiyo.{% else %}Bring your ID and the papers the office asks for.{% endif %}</li>
+    <li>{% if lang == "so" %}Lambarka ku eeg halka uu codsigu marayo.{% else %}Use the number to see how far your application has got.{% endif %}</li>
+  </ol>
   <a class="btn" href="{% url 'track' %}?code={{ tracking }}">{% if lang == "so" %}Eeg xaaladda{% else %}See status{% endif %}</a>
 </div></div>
+<script>document.getElementById('copy').onclick=function(){
+  var so='{{ lang }}'==='so',n=document.getElementById('num'),out=document.getElementById('copied');
+  function pick(){var r=document.createRange();r.selectNodeContents(n);var s=getSelection();s.removeAllRanges();s.addRange(r);
+    out.textContent=so?'Lambarka waa la doortay. Hadda koobbi garee.':'The number is selected. Copy it now.'}
+  if(!navigator.clipboard)return pick();
+  navigator.clipboard.writeText(n.textContent.trim()).then(function(){out.textContent=so?'Waa la koobbi gareeyay.':'Copied.'},pick)};</script>
 {% endblock %}

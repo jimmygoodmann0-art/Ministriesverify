@@ -1,0 +1,17 @@
+{% extends "portal/base.html" %}
+{% block title %}Add a staff member{% endblock %}
+{% block content %}
+<h1>Add a staff member</h1>
+<form method="post" action="{% url 'portal:staff_new' %}" class="card">{% csrf_token %}
+  <div class="fields">
+    <div><label for="first_name">First name</label><input type="text" id="first_name" name="first_name" value="{{ typed.first_name }}" maxlength="60"></div>
+    <div><label for="last_name">Last name</label><input type="text" id="last_name" name="last_name" value="{{ typed.last_name }}" maxlength="60"></div>
+    <div><label for="username">Username</label><input type="text" id="username" name="username" value="{{ typed.username }}" required maxlength="30" autocapitalize="none" autocomplete="off"><span class="mute">3 to 30 letters, numbers, dot, dash or underscore.</span></div>
+    <div><label for="email">E-mail (optional)</label><input type="email" id="email" name="email" value="{{ typed.email }}"></div>
+    <div><label for="ministry">Organisation</label><select id="ministry" name="ministry" required>{% for m in ministries %}<option value="{{ m.pk }}" {% if typed.ministry == m.pk|stringformat:"d" %}selected{% endif %}>{{ m.name }}</option>{% endfor %}</select></div>
+    <div><label for="role">Role</label><select id="role" name="role">{% for k, v in roles %}<option value="{{ k }}" {% if typed.role == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <p class="mute">Issuer: enters documents. Approver: checks and approves (a different person from the issuer). Admin: manages staff and design for the organisation.</p>
+  <p class="row"><button class="btn">Create account</button><a class="btn alt" href="{% url 'portal:staff' %}">Cancel</a></p>
+</form>
+{% endblock %}

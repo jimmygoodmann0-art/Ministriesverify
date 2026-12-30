@@ -54,7 +54,7 @@ Then lock the file: `chmod 600 .env`.
 ## 5. Start
     bash scripts/deploy.sh
 
-It creates the database migrations (kept in the project folder), builds the image, starts PostgreSQL, the app and
+It builds the image, starts PostgreSQL, the app and
 the HTTPS proxy, and waits until healthy. The first start requests the HTTPS certificate (needs DNS from step 1 and open ports 80/443).
 Then open `https://verify.yourdomain.gov/`.
 
@@ -100,11 +100,11 @@ Troubleshooting
 
 ## 10. Other ways to host
 - **Ubuntu VPS without Docker**: use PostgreSQL + a Python virtualenv + gunicorn + nginx. Examples are in `deploy/alt/`
-  (`puntland-verify.service`, `nginx.conf`). Set the same environment variables as in `.env`. Generate the migrations with
-  `python manage.py makemigrations ministries documents verify portal api` once.
+  (`puntland-verify.service`, `nginx.conf`). Set the same environment variables as in `.env`. Then run
+  `python manage.py migrate`, `createcachetable` and `collectstatic`.
 - **cPanel "Setup Python App" (Passenger)**: `passenger_wsgi.py` is included. Requires a PostgreSQL database from the host and
-  Python 3.10+; set the variables in the app's environment screen, run `pip install -r requirements.txt`, `makemigrations`,
-  `migrate`, `collectstatic`. Limited: no automatic HTTPS proxy tuning, backups are your job. MySQL-only hosts cannot run this project.
+  Python 3.10+; set the variables in the app's environment screen, run `pip install -r requirements.txt`, 
+  `migrate`, `createcachetable`, `collectstatic`. Limited: no automatic HTTPS proxy tuning, backups are your job. MySQL-only hosts cannot run this project.
 - **Managed platforms (Render paid, Railway, Fly.io, DigitalOcean App Platform)**: use `render.paid.yaml` as a starting point, or the Dockerfile directly; set the same environment variables and provide PostgreSQL.
 
 ## 11. Security checklist for go-live

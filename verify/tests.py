@@ -38,3 +38,41 @@ class PublicPageTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("Abdi", r.content.decode())
         self.assertEqual(len(r.json()["items"]), 1)
+
+
+class ApplyAndTrackTests(TestCase):
+    def setUp(self):
+        ministry = Ministry.objects.create(name="Test Municipality", slug="test-muni")
+        text = {k: "text" for k in ("a", "b", "c", "d", "registration_no")}
+        self.dt = DocumentType.objects.create(
+            ministry=ministry, name="Licence", layout="letter", layout_config={"public_apply": True, "title_so": "Shatiga"},
+            fields_schema={**text, "contact_phone": "text"})
+        self.url = f"/apply/{self.dt.pk}/"
+        self.good = {"holder_name": "Abdi", "x_a": "1", "x_b": "2", "x_c": "3", "x_d": "4", "x_contact_phone": "+25290"}
+
+    def test_form_is_split_into_steps_that_cover_every_question(self):
+        r = self.client.get(self.url)
+        steps = [[f.name for f in s["fields"]] for s in r.context["steps"]]
+        self.assertEqual(steps, [["holder_name", "x_a", "x_b", "x_c"], ["x_d"], ["x_contact_phone"]])
+        self.assertContains(self.client.get("/apply/?lang=so"), "Shatiga")
+
+    def test_missing_answer_is_shown_and_nothing_is_saved(self):
+        r = self.client.post(self.url, {**self.good, "x_d": ""})
+        self.assertContains(r, "errorlist")
+        self.assertEqual(Document.objects.count(), 0)
+
+    def test_application_can_be_tracked_however_the_number_is_typed(self):
+        r = self.client.post(self.url, self.good)
+        number = r.context["tracking"]
+        doc = Document.objects.get()
+        for typed in (number, number.lower(), number[4:], f" {number.replace('-', ' ')} "):
+            r = self.client.get("/track/", {"code": typed})
+            self.assertEqual((r.context["state"], r.context["progress"]), ("received", 1), typed)
+        self.assertNotContains(r, "Abdi")
+        doc.data = {**doc.data, "online_application": "accepted"}
+        doc.save()
+        self.assertEqual(self.client.get("/track/", {"code": number}).context["progress"], 2)
+        doc.status = "active"
+        doc.save()
+        self.assertEqual(self.client.get("/track/", {"code": number}).context["progress"], 3)
+        self.assertEqual(self.client.get("/track/", {"code": "nope"}).context["state"], "notfound")

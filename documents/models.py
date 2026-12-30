@@ -96,6 +96,15 @@ class Document(models.Model):
             return "EXPIRED"
         return "VALID"
 
+    @property
+    def status_label(self) -> str:
+        """The status in the words staff see. Online applications are drafts, but not yet waiting for approval."""
+        from .labels import APPLICATION_LABELS, status_label
+        code = self.effective_status
+        if code == "NOT_ISSUED":
+            return APPLICATION_LABELS.get((self.data or {}).get("online_application"), status_label(code))
+        return status_label(code)
+
     def approve(self, approver, allow_self=False):
         """Second step of two-person issuing."""
         if self.status != self.Status.DRAFT:
