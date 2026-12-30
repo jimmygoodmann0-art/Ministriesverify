@@ -10,8 +10,8 @@ for a in $APPS; do
   ls "$a"/migrations/0001_*.py >/dev/null 2>&1 || missing="$missing $a"
 done
 if [ -n "$missing" ]; then
-  # Demo default: generate automatically unless ALLOW_AUTO_MIGRATIONS is explicitly 0/false/no.
-  AUTO=$(printf '%s' "${ALLOW_AUTO_MIGRATIONS:-1}" | tr -d ' "'"'"'' | tr 'A-Z' 'a-z')
+  # They are part of the repo, so this only happens when files were left out. Generating is off unless asked for.
+  AUTO=$(printf '%s' "${ALLOW_AUTO_MIGRATIONS:-0}" | tr -d ' "'"'"'' | tr 'A-Z' 'a-z')
   if [ "$AUTO" != "0" ] && [ "$AUTO" != "false" ] && [ "$AUTO" != "no" ]; then
     echo "WARNING: no migrations for:$missing. Generating inside the container (first-deploy shortcut only)."
     python manage.py makemigrations $APPS --noinput

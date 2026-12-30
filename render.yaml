@@ -23,7 +23,7 @@ services:
       - key: DEBUG
         value: "0"
       - key: ALLOW_AUTO_MIGRATIONS
-        value: "1"
+        value: "0"          # migrations are in the repo; never generate them on a deploy
       - key: WEB_CONCURRENCY
         value: "2"
       - key: SEED_DEMO

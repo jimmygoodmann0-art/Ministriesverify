@@ -6,8 +6,8 @@ Central QR verification platform for ministry IDs and official papers.
     python -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
     cp .env.example .env   # then export the variables (or use direnv / python-dotenv)
-    python manage.py makemigrations ministries documents verify
     python manage.py migrate
+    python manage.py createcachetable
     python manage.py createsuperuser
     python manage.py runserver
 
@@ -22,7 +22,6 @@ Central QR verification platform for ministry IDs and official papers.
 - DocumentType.layout: `card` (CR80, 2 sides) or `letter` (A4). Letter text comes from `body_template`, e.g. `Granted to {holder_name}, plot {plot_no}.`
 - Ministry.primary_color / logo / signatory_title brand the output.
 - `/check-file`: anyone can upload a PDF to confirm it is exactly the issued file.
-- Re-run `python manage.py makemigrations ministries documents verify` then `migrate` (new fields).
 - PDFs are stored in MEDIA_ROOT/issued/. Back this folder up and keep it private in production if the papers are sensitive.
 
 ## Phase 3: staff portal (/portal/)
@@ -31,7 +30,7 @@ Central QR verification platform for ministry IDs and official papers.
 - `DocumentType.fields_schema` drives the form, e.g. `{"plot_no": "text", "dob": "date", "area": "number", "notes": "textarea"}`
   or `{"plot_no": {"type": "text", "label": "Plot number", "required": false}}`.
 - Every create / edit / approve / revoke / download / delete is written to `AuditLog` (visible per document and in the admin; read-only).
-- Run `python manage.py makemigrations portal` plus the earlier apps, then `migrate`. Keep Django admin for superusers only.
+- Keep Django admin for superusers only.
 - In production serve /media/ from the web server (nginx), not Django, and run behind HTTPS.
 
 ## Phase 4: API and bulk tools
@@ -39,16 +38,12 @@ Central QR verification platform for ministry IDs and official papers.
 - `auto_approve` on a key skips the two-person rule for that trusted system; leave it off unless the ministry's own system already has its own approval step.
 - CSV bulk import: portal > New > "Bulk import (CSV)". All-or-nothing: one bad row stops the whole file and lists every problem.
 - Document list now has checkboxes: "Approve selected" and "Download selected (zip)".
-- New model fields (Document.external_ref) and the ApiKey model: run `python manage.py makemigrations api documents portal` then `migrate`.
 
 ## Deploying on Render FREE tier (Docker)
 Free-tier facts that shape this setup: no persistent disk, the web service sleeps after ~15 minutes idle, and Render's free Postgres is deleted after 30 days.
 So: database = external free Postgres (Neon), files stored in that database (`FILE_STORAGE=database`).
 
-1. **Generate migrations once** and commit them (needs Docker locally):
-
-       docker compose run --rm --entrypoint "" web python manage.py makemigrations ministries documents verify portal api
-
+1. Nothing to prepare: the database migrations are in the repository and are applied on every start.
 2. **Create a free Postgres at neon.tech.** Copy its connection string (it ends with `?sslmode=require`).
 3. Push this folder as the root of a Git repo. In Render: New > Blueprint > pick the repo (`render.yaml`, free plan).
 4. Set when asked: `DATABASE_URL` (the Neon string), `VERIFY_SIGNING_KEY` (40+ random chars, keep an offline copy),
@@ -70,7 +65,6 @@ Limits of the free setup (fine for a pilot, not for production):
 - **Somali / English:** language switch on all public pages (choice is remembered). Have a native Somali speaker review `verify/i18n.py` before official use.
 - **Scan analytics** `/portal/analytics/`: scans per day, results, per ministry, most scanned, and a warning for documents scanned from 10+ devices in 24 hours (possible copied QR).
 - **Public reports:** "Report this document as suspicious" on the verify page (limited to 5 per hour per IP). Reviewed in `/portal/reports/`; ministry admins close them.
-- New model `verify.Report`: re-run `makemigrations` (include `verify`) before deploying.
 
 ## Super admin
 The account created from `DJANGO_SUPERUSER_USERNAME` / `DJANGO_SUPERUSER_PASSWORD` is a super admin (Django superuser). It can:
@@ -86,7 +80,6 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Card sheets:** tick cards in the document list, "Print card sheet (A4)". 10 cards per sheet, fronts then mirrored backs for double-sided printing (flip on long edge). Print at 100%.
 - **Reports and exports** (ministry admins): CSV of documents, scans and staff activity, plus a PDF summary, with date and ministry filters.
 - **Design editor** (ministry admins): Portal > Design. Colour, heading, which fields appear, card style, QR side, footer and more, with a SAMPLE preview. Changes affect only documents issued afterwards.
-- New models and fields: `makemigrations` is needed again. If an earlier version already created tables in your database, reset the database (the demo seed recreates its data) because auto-generated migrations restart from 0001 on every deploy.
 
 ## Phase 6
 - **Register old paper documents:** Portal > Register old paper (or CSV import with "existing paper documents"). Keeps the original issue/expiry dates, optional private scan, produces a QR sticker (single, or A4 sheets of 21 via "Print QR stickers"). The verify page tells people it is a registered paper document.
@@ -96,7 +89,6 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Webhooks:** Django admin > Webhooks (see API.md). HMAC-signed, retried, delivery log, "send test event".
 - **Health and backups (super admin):** Portal > Health: security checklist, status, "Download backup now". Scheduled: set `BACKUP_TOKEN` on Render, add `BACKUP_URL` and `BACKUP_TOKEN` as GitHub secrets, keep the repo PRIVATE; `.github/workflows/backup.yml` stores a daily backup for 30 days. Restore: `python manage.py loaddata backup.json.gz` into an empty migrated database.
 - **Ministry branding on the public page:** the verify page uses the ministry's colour, name and contact line (Ministry > "Contact info" in admin).
-- New models and fields again: reset the database if an earlier version created tables (migrations regenerate from 0001 on each deploy).
 
 ## Garowe Local Government (birth certificates)
 
@@ -145,7 +137,10 @@ Every such action is recorded in the audit log with the user name. Create more s
 - **Somali review** (super admin, sidebar): edit portal Somali texts in the browser, download all texts as CSV for a reviewer and upload the corrected CSV. Edits are stored in the audit log, so they are backed up with the database.
 - **Offline scanner** (`/scan/`): "Download list for offline use" stores hashed document IDs, state, expiry and security code on the phone (no names). Without internet the scanner uses that list and shows VALID / EXPIRED / REVOKED with the security code to compare. It cannot check the signature offline, and it cannot know about changes made after the last download.
 - **Tests**: `VERIFY_SIGNING_KEY=<32+ random characters> DEBUG=1 python manage.py test` (documents, verify, portal). They were written without being able to run Django, so fix any failing assumptions on first run.
-- **Migrations**: not committed yet (this needs a working Django). One time, on your computer or Render shell: `python manage.py makemigrations ministries documents verify portal api`, commit the `migrations/` folders, then set `ALLOW_AUTO_MIGRATIONS=0`.
+- **Migrations** are in the repository (`*/migrations/`) and are only applied, never generated, on a deploy. After changing a `models.py`: run
+  `python manage.py makemigrations`, commit the new file with the change, and never edit or delete one that has been deployed. A test fails if one is missing.
+  On an existing Render service set `ALLOW_AUTO_MIGRATIONS=0` in its environment. A database made by a version from before migrations were committed
+  should be reset once (it holds demo data only), because its tables were generated on the fly and may differ.
 
 - **Alert e-mail through Google Apps Script** (no SMTP password needed): paste `docs/apps_script_mailer.gs` into a new Apps Script project, add the script property `TOKEN`, deploy it as a web app, then set `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` and `ALERT_EMAIL` on Render. If those are set they are used; otherwise the `EMAIL_HOST` settings are used.
 
